@@ -231,25 +231,8 @@ fun PlayerScreen(
         return
     }
 
-    val exo = remember(current.fileId) {
-        ExoPlayer.Builder(context)
-            .setRenderersFactory(
-                DefaultRenderersFactory(context).setEnableDecoderFallback(true),
-            )
-            .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ true)
-            .setMediaSourceFactory(
-                DefaultMediaSourceFactory(context)
-                    .setDataSourceFactory(
-                        TdDataSourceFactory(
-                            fileRepo = viewModel.fileRepo,
-                            fallback = DefaultDataSource.Factory(context),
-                        ),
-                    ),
-            )
-            .build().apply {
-                playWhenReady = true
-            }
-    }
+    val engine = remember(current.fileId) { PlayerEngine(context, viewModel.fileRepo) }
+    val exo = engine.player
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -261,7 +244,7 @@ fun PlayerScreen(
         exo.addListener(listener)
         onDispose {
             exo.removeListener(listener)
-            exo.release()
+            engine.release()
         }
     }
 
@@ -277,27 +260,21 @@ fun PlayerScreen(
     var isBuffering by remember(current.fileId) { mutableStateOf(false) }
     LaunchedEffect(current.fileId, currentPath, retryTick) {
         if (mediaPrepared) return@LaunchedEffect
-        if (canStream) {
-            exo.setMediaItem(ExoMediaItem.fromUri(TdDataSource.uriFor(current.fileId)))
-            exo.prepare()
-            val resume = resumeMap[current.fileId]
-            if (resume != null && resume > 0L) {
-                exo.seekTo(resume)
+        val resume = resumeMap[current.fileId] ?: 0L
+        when {
+            canStream -> {
+                engine.reload(PlaybackTarget.Stream(current.fileId), resume)
+                mediaPrepared = true
             }
-            mediaPrepared = true
-        } else if (currentPath != null) {
-            exo.setMediaItem(ExoMediaItem.fromUri("file://$currentPath"))
-            exo.prepare()
-            val resume = resumeMap[current.fileId]
-            if (resume != null && resume > 0L) {
-                exo.seekTo(resume)
+            currentPath != null -> {
+                engine.reload(PlaybackTarget.Local(currentPath), resume)
+                mediaPrepared = true
             }
-            mediaPrepared = true
         }
     }
 
     LaunchedEffect(speed) {
-        exo.setPlaybackSpeed(speed)
+        engine.setSpeed(speed)
     }
 
     LaunchedEffect(exo, current.fileId) {
@@ -332,9 +309,8 @@ fun PlayerScreen(
             }
             override fun onPlayerError(error: PlaybackException) {
                 Log.e(TAG, "playback error for file ${current.fileId}", error)
-                val unrecognised = generateSequence(error.cause) { it.cause }
-                    .any { it is UnrecognizedInputFormatException }
-                if (unrecognised && unrecognizedRetries < 1) {
+                val kind = engine.classify(error)
+                if (kind == EngineErrorKind.UnrecognisedStream && unrecognizedRetries < 1) {
                     unrecognizedRetries++
                     val path = viewModel.fileRepo.streamState(current.fileId)?.path
                         ?: (fileStates[current.fileId] as? FileDownloadState.Local)?.path
@@ -361,9 +337,7 @@ fun PlayerScreen(
                     return
                 }
                 playerError = error.errorCodeName + ": " + (error.message ?: "")
-                playerErrorUnsupportedCodec =
-                    error.errorCodeName.startsWith("ERROR_CODE_DECODER") ||
-                        error.message?.contains("NO_EXCEEDS_CAPABILITIES") == true
+                playerErrorUnsupportedCodec = kind == EngineErrorKind.UnsupportedCodec
             }
             override fun onRenderedFirstFrame() {
                 firstFrameRendered = true
