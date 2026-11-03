@@ -73,6 +73,7 @@ import tv.telegram.ui.login.ColdStartScreen
 import tv.telegram.ui.login.QrCodeScreen
 import tv.telegram.ui.photo.PhotoPreviewScreen
 import tv.telegram.ui.player.PlayerScreen
+import tv.telegram.ui.player.VideoPlayScreen
 import tv.telegram.ui.search.SearchScreen
 import tv.telegram.ui.settings.SettingsScreen
 import tv.telegram.ui.home.HomeScreen
@@ -413,7 +414,7 @@ private fun AppNavHost(viewModel: MainViewModel, backController: BackController)
                 if (list.isEmpty()) {
                     LaunchedEffect(Unit) { navController.popBackStack() }
                 } else {
-                    PlayerScreen(
+                    VideoPlayScreen(
                         viewModel = viewModel,
                         index = start,
                         items = list,
