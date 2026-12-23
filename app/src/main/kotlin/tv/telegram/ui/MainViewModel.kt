@@ -5,13 +5,16 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import android.util.Log
 import tv.telegram.BuildConfig
@@ -104,11 +107,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
         _viewerContext.value = null
     }
 
-    private val _navEvents = MutableSharedFlow<NavEvent>()
-    val navEvents: SharedFlow<NavEvent> = _navEvents.asSharedFlow()
+    private val _navEvents = Channel<NavEvent>(Channel.BUFFERED)
+    val navEvents: Flow<NavEvent> = _navEvents.receiveAsFlow()
 
     private fun emitNav(event: NavEvent) {
-        viewModelScope.launch { _navEvents.emit(event) }
+        _navEvents.trySend(event)
     }
 
     val searchQuery = chatRepo.searchQuery
@@ -132,7 +135,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
         am?.getMemoryInfo(memInfo)
         val ram = memInfo.totalMem
         if (ram <= 0L) return 128L * 1024 * 1024
-        return (ram / 18L).coerceIn(64L * 1024 * 1024, 256L * 1024 * 1024)
+        return (ram / 18L).coerceIn(32L * 1024 * 1024, 64L * 1024 * 1024)
     }
 
     fun clearCache() {

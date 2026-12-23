@@ -1,10 +1,32 @@
 import java.util.Properties
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val gitShortSha: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short=6", "HEAD")
+        workingDir(rootProject.projectDir)
+    }.standardOutput.asText.get().trim()
+}.getOrNull().orEmpty().ifBlank { "nogit" }
+
+val gitCommitCount: Int = runCatching {
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        workingDir(rootProject.projectDir)
+    }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(0)
+
+val gitDirty: Boolean = runCatching {
+    providers.exec {
+        commandLine("git", "status", "--porcelain", "--untracked-files=no")
+        workingDir(rootProject.projectDir)
+    }.standardOutput.asText.get().isNotBlank()
+}.getOrDefault(false)
 
 val keystoreProperties = Properties().apply {
     val f = rootProject.file("keystore.properties")
@@ -37,19 +59,20 @@ android {
 
     val baseVersion = "1.2.1"
 
-    val debugPatchBase = 171
-    val baseParts = baseVersion.split(".").mapNotNull { it.toIntOrNull() }
-    val baseMajor = baseParts.getOrNull(0) ?: 1
-    val baseMinor = baseParts.getOrNull(1) ?: 0
-    val basePatch = baseParts.getOrNull(2) ?: 0
-
     val versionParts = baseVersion.split(".").mapNotNull { it.toIntOrNull() }
     require(versionParts.isNotEmpty()) { "baseVersion must look like 1.2.3" }
     val derivedVersionCode = versionParts[0] * 10000 +
         (versionParts.getOrNull(1) ?: 0) * 100 +
         (versionParts.getOrNull(2) ?: 0)
 
-    val buildNumber = (localProps.getProperty("BUILD_NUMBER", "0").toIntOrNull() ?: 0)
+    val debugVersionName = buildString {
+        append(baseVersion).append('-').append(gitShortSha)
+        if (gitDirty) append("-dirty")
+    }
+    val debugVersionCode = derivedVersionCode * 10000 + (gitCommitCount % 10000)
+    require(debugVersionCode in 1..2_100_000_000) {
+        "debug versionCode $debugVersionCode is outside the Android versionCode range"
+    }
 
     testOptions {
         unitTests {
@@ -61,10 +84,19 @@ android {
         onVariants { variant ->
             if (variant.buildType == "debug") {
                 variant.outputs.forEach { output ->
-                    output.versionCode.set(baseMajor * 10000 + baseMinor * 100 + buildNumber)
-                    val patch = (buildNumber - debugPatchBase).coerceAtLeast(basePatch + 1)
-                    output.versionName.set("$baseMajor.$baseMinor.$patch-debug")
+                    output.versionCode.set(debugVersionCode)
+                    output.versionName.set(debugVersionName)
                 }
+            }
+        }
+    }
+
+    applicationVariants.all {
+        if (buildType.name == "debug") {
+            outputs.forEach { output ->
+                val impl = output as BaseVariantOutputImpl
+                val abi = impl.getFilter("ABI")?.takeIf { it.isNotEmpty() } ?: "universal"
+                impl.outputFileName = "$debugVersionName-$abi.apk"
             }
         }
     }
@@ -73,13 +105,11 @@ android {
         applicationId = "app.tellygram"
         minSdk        = 21
         targetSdk     = 34
-        versionCode   = baseMajor * 10000 + baseMinor * 100 + basePatch
+        versionCode   = derivedVersionCode
         versionName   = baseVersion
 
         buildConfigField("int",    "TG_API_ID",   tgApiId)
         buildConfigField("String", "TG_API_HASH", "\"$tgApiHash\"")
-        buildConfigField("int",    "BUILD_NUMBER", buildNumber.toString())
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
@@ -166,20 +196,6 @@ android {
         }
     }
 
-    afterEvaluate {
-        tasks.findByName("assembleDebug")?.doLast {
-            val newBuildNumber = buildNumber + 1
-            val propsFile = rootProject.file("local.properties")
-            val updatedProps = Properties().apply {
-                if (propsFile.exists()) propsFile.inputStream().use { load(it) }
-                setProperty("BUILD_NUMBER", newBuildNumber.toString())
-            }
-            propsFile.outputStream().use {
-                updatedProps.store(it, null)
-            }
-            logger.lifecycle("🔢 Bumped BUILD_NUMBER to $newBuildNumber (next build: versionCode = $newBuildNumber)")
-        }
-    }
 }
 
 dependencies {

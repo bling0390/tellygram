@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 
 class TdMediaRepository(
     private val client: TdClient = TdClient,
@@ -98,8 +98,8 @@ class TdMediaRepository(
         val resp = when (
             val r = client.execute(
                 TdApi.SearchChatMessages(
-                    chatId, "", null, 0L, 0, limit,
-                    filter.searchFilter(), 0L,
+                    chatId, null, "", null, 0L, 0, limit,
+                    filter.searchFilter(),
                 ),
                 timeoutMs = 10_000L,
             )
@@ -109,7 +109,7 @@ class TdMediaRepository(
             is TdResult.Timeout -> { _error.value = "Loading timed out. Press OK to retry."; _loaded.value = true; return }
             is TdResult.TransportError -> { _error.value = "Error: ${r.cause.message}"; _loaded.value = true; return }
         }
-        if (resp !is TdApi.Messages) {
+        if (resp !is TdApi.FoundChatMessages) {
             Log.w(TAG, "searchChatMessages returned ${resp.javaClass.simpleName}")
             _error.value = "Error: unexpected response ${resp.javaClass.simpleName}"
             _loaded.value = true
@@ -135,7 +135,7 @@ class TdMediaRepository(
 
         val newestId = resp.messages.firstOrNull()?.id
         if (newestId != null) {
-            client.send(TdApi.ViewMessages(chatId, 0L, longArrayOf(newestId), true))
+            client.send(TdApi.ViewMessages(chatId, longArrayOf(newestId), null, true))
             Log.i(TAG, "openAndLoad: marked chat $chatId read (newest msg $newestId)")
         }
     }
@@ -174,11 +174,11 @@ class TdMediaRepository(
                 }
                 val resp = client.execute(
                     TdApi.SearchChatMessages(
-                        chatId, "", null, cursor, 0, limit,
-                        currentFilter.searchFilter(), 0L,
+                        chatId, null, "", null, cursor, 0, limit,
+                        currentFilter.searchFilter(),
                     ),
                     timeoutMs = 10_000L,
-                ).valueOrNull<TdApi.Messages>()
+                ).valueOrNull<TdApi.FoundChatMessages>()
                 if (resp == null) {
                     Log.w(TAG, "loadMore: searchChatMessages failed")
                     return
@@ -272,6 +272,7 @@ class TdMediaRepository(
                     senderIsChat = message.senderId is TdApi.MessageSenderChat,
                     supportsStreaming = video.supportsStreaming,
                     duration = video.duration,
+                    fileSize = video.video.size,
                 )
             }
             is TdApi.MessageAnimation -> {
@@ -339,11 +340,11 @@ class TdMediaRepository(
             val cursor = page.lastOrNull()?.id ?: return
             val extra = client.execute(
                 TdApi.SearchChatMessages(
-                    chatId, "", null, cursor, 0, 10,
-                    TdApi.SearchMessagesFilterEmpty(), 0L,
+                    chatId, null, "", null, cursor, 0, 10,
+                    TdApi.SearchMessagesFilterEmpty(),
                 ),
                 timeoutMs = 10_000L,
-            ).valueOrNull<TdApi.Messages>()?.messages ?: return
+            ).valueOrNull<TdApi.FoundChatMessages>()?.messages ?: return
             if (extra.isEmpty()) return
             page += extra
             if (extra.last().mediaAlbumId != albumId) return

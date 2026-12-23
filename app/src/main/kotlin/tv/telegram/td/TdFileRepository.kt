@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 import android.os.StatFs
 import java.io.File
 import java.io.RandomAccessFile
@@ -38,6 +38,8 @@ data class StreamingState(
     val targetBytes: Long = 0,
     val epoch: Int = 0,
     val resetAtMs: Long = 0,
+    val downloadOffset: Long = 0,
+    val downloadedPrefixSize: Long = 0,
     val tailPath: String? = null,
     val tailStart: Long = 0,
     val tailEnd: Long = 0,
@@ -124,12 +126,20 @@ class TdFileRepository(
                         "activeStart ${cur.activeStart} — clamped (window re-point)",
                 )
             }
+            // A window switch keeps the previous window's offset until TDLib confirms the
+            // new range; ignore updates from the cancelled range so they cannot look like
+            // a readable prefix at the wrong offset.
+            val localOffset = local.downloadOffset.toLong()
+            val offsetsMatch = localOffset == cur.downloadOffset
             streamingStates[fileId] = cur.copy(
                 path = local.path.takeIf { it.isNotEmpty() } ?: cur.path,
                 downloadedSize = clamped,
                 expectedSize = file.expectedSize.toLong().takeIf { it > 0 } ?: cur.expectedSize,
                 completed = local.isDownloadingCompleted,
                 failed = failed,
+                downloadOffset = if (offsetsMatch) localOffset else cur.downloadOffset,
+                downloadedPrefixSize =
+                    if (offsetsMatch) local.downloadedPrefixSize.toLong() else cur.downloadedPrefixSize,
             )
             wakeStreamWaiters(fileId)
         }
@@ -204,7 +214,7 @@ class TdFileRepository(
 
         val deferred = CompletableDeferred<String>()
         previewDownloads[fileId] = PreviewRequest(deferred, limitBytes)
-        client.send(TdApi.DownloadFile(fileId, priority, 0, limitBytes, false))
+        client.send(TdApi.DownloadFile(fileId, priority, 0, limitBytes.toLong(), false))
 
         val path = withTimeoutOrNull(timeoutMs) {
             try { deferred.await() } catch (_: Throwable) { null }
@@ -247,8 +257,13 @@ class TdFileRepository(
         if (total <= CACHE_QUOTA_BYTES) return
 
         val inUse = streamingStates.keys + pendingDownloads.keys + previewDownloads.keys
+        // Different fileIds can share one local path (repeated media). Evicting any
+        // of them deletes the bytes another id is streaming from right now.
+        val activePaths = streamingStates.values.mapNotNull { it.path }.toSet()
         val evictable = localEntries
-            .filter { (fileId, _) -> fileId !in inUse }
+            .filter { (fileId, st) ->
+                fileId !in inUse && (st as FileDownloadState.Local).path !in activePaths
+            }
             .sortedBy { (fileId, _) -> lastAccess[fileId] ?: 0L }
 
         var freed = 0L
@@ -292,7 +307,10 @@ class TdFileRepository(
         if (TAIL_PREFETCH_ENABLED && probeLatches[fileId] == null && tailProbed.add(fileId)) {
             val latch = CountDownLatch(1)
             probeLatches[fileId] = latch
-            scope.launch {
+            Log.d(TAG, "startStreaming($fileId): tail probe scheduled")
+            // Must not run on the caller's (Main) dispatcher: the probe blocks on
+            // CountDownLatch/Object.wait and the update collector runs on Main too.
+            scope.launch(Dispatchers.IO) {
                 try {
                     probeTailWhenSized(fileId)
                 } finally {
@@ -305,8 +323,6 @@ class TdFileRepository(
     }
 
     val streamWindowBytes: Long get() = windowBytes
-
-    private fun Long.toIntOffset(): Int = coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
     private fun hasRoomFor(bytes: Long): Boolean {
         if (bytes <= 0L) return true
@@ -393,8 +409,12 @@ class TdFileRepository(
 
     private fun evictInactiveLocalFiles() {
         val inUse = streamingStates.keys + pendingDownloads.keys + previewDownloads.keys
+        val activePaths = streamingStates.values.mapNotNull { it.path }.toSet()
         val evictable = _states.value.entries
-            .filter { (fileId, st) -> st is FileDownloadState.Local && fileId !in inUse }
+            .filter { (fileId, st) ->
+                st is FileDownloadState.Local && fileId !in inUse &&
+                    (st as FileDownloadState.Local).path !in activePaths
+            }
             .sortedBy { (fileId, _) -> lastAccess[fileId] ?: 0L }
         for ((fileId, _) in evictable) {
             deleteLocalFile(fileId)
@@ -416,6 +436,7 @@ class TdFileRepository(
             delay(50L)
             size = streamingStates[fileId]?.expectedSize ?: 0L
         }
+        Log.d(TAG, "probeTailWhenSized($fileId): size=$size")
         if (size < TAIL_PROBE_MIN_BYTES) return
         probeTail(fileId, size)
     }
@@ -425,9 +446,17 @@ class TdFileRepository(
         val probeLen = minOf(fileSize, TAIL_PROBE_BYTES).toInt()
         val probeStart = fileSize - probeLen
         Log.d(TAG, "probeTail($fileId): reading [$probeStart, $fileSize) for moov")
-        client.send(TdApi.DownloadFile(fileId, 1, probeStart.toIntOffset(), probeLen, false))
-        if (!waitForFileLength(path, fileSize, TAIL_PROBE_TIMEOUT_MS)) {
-            Log.w(TAG, "probeTail($fileId): tail did not arrive in time")
+        streamingStates[fileId]?.let { cur ->
+            streamingStates[fileId] = cur.copy(downloadOffset = probeStart, downloadedPrefixSize = 0L)
+        }
+        client.send(TdApi.DownloadFile(fileId, 1, probeStart, probeLen.toLong(), false))
+        if (!waitForTailReady(fileId, probeStart, probeLen, TAIL_PROBE_TIMEOUT_MS)) {
+            val st = streamingStates[fileId]
+            Log.w(
+                TAG,
+                "probeTail($fileId): tail did not arrive in time " +
+                    "(offset=${st?.downloadOffset} prefix=${st?.downloadedPrefixSize} need=$probeLen)",
+            )
             resumeSequential(fileId)
             return
         }
@@ -463,15 +492,20 @@ class TdFileRepository(
 
         val cur = streamingStates[fileId] ?: return
         streamingStates[fileId] = cur.copy(
+            path = null, // DeleteFile/re-download is about to invalidate this inode
             tailPath = tailFile.absolutePath,
-            tailStart = moov.first,
+            // The side file starts at probeStart, not at the moov box: readers seek
+            // pos - tailStart into this buffer, so this must be the buffer's base.
+            tailStart = probeStart,
             tailEnd = fileSize,
+            downloadOffset = 0L,
+            downloadedPrefixSize = 0L,
             epoch = cur.epoch + 1,
             resetAtMs = System.currentTimeMillis(),
         )
         client.send(TdApi.CancelDownloadFile(fileId, false))
         client.send(TdApi.DeleteFile(fileId))
-        client.send(TdApi.DownloadFile(fileId, 1, 0, 0, false))
+        client.send(TdApi.DownloadFile(fileId, 1, 0, windowBytes.coerceAtMost(fileSize), false))
         wakeStreamWaiters(fileId)
         Log.i(
             TAG,
@@ -481,14 +515,23 @@ class TdFileRepository(
     }
 
     private fun resumeSequential(fileId: Int) {
-        client.send(TdApi.DownloadFile(fileId, 1, 0, 0, false))
+        resetStreamWindow(fileId, 0, 1)
     }
 
-    private suspend fun waitForFileLength(path: String, target: Long, timeoutMs: Long): Boolean {
+    /** TDLib reports a readable prefix from downloadOffset; length alone can be a sparse hole. */
+    private suspend fun waitForTailReady(
+        fileId: Int,
+        probeStart: Long,
+        probeLen: Int,
+        timeoutMs: Long,
+    ): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            val len = runCatching { File(path).length() }.getOrDefault(0L)
-            if (len >= target) return true
+            val st = streamingStates[fileId] ?: return false
+            if (st.completed) return true
+            if (st.downloadOffset == probeStart && st.downloadedPrefixSize >= probeLen.toLong()) {
+                return true
+            }
             delay(50L)
         }
         return false
@@ -528,18 +571,37 @@ class TdFileRepository(
     fun resetStreamWindow(fileId: Int, pos: Long = 0, priority: Int = 1) {
         tailProbed.remove(fileId)
         val cur = streamingStates[fileId]
+        val window = windowBytes.coerceAtLeast(1L)
+        val windowStart = (pos.coerceAtLeast(0L) / window) * window
+        val expected = cur?.expectedSize ?: 0L
+        val limit = if (expected > 0L) {
+            (expected - windowStart).coerceIn(0L, window)
+        } else {
+            window
+        }
         client.send(TdApi.CancelDownloadFile(fileId, false))
         client.send(TdApi.DeleteFile(fileId))
         streamingStates[fileId] = StreamingState(
             fileId = fileId,
-            targetBytes = Long.MAX_VALUE,
+            targetBytes = window,
             epoch = (cur?.epoch ?: 0) + 1,
             resetAtMs = System.currentTimeMillis(),
+            expectedSize = expected,
+            downloadOffset = windowStart,
+            downloadedPrefixSize = 0L,
+            tailPath = cur?.tailPath,
+            tailStart = cur?.tailStart ?: 0L,
+            tailEnd = cur?.tailEnd ?: 0L,
         )
         wakeStreamWaiters(fileId)
-        client.send(TdApi.DownloadFile(fileId, priority, 0, 0, false))
+        if (limit > 0L) {
+            client.send(TdApi.DownloadFile(fileId, priority, windowStart, limit, false))
+        }
         _states.value = _states.value + (fileId to FileDownloadState.Pending())
-        Log.i(TAG, "resetStreamWindow(fileId=$fileId, wasAt=$pos): restarting contiguous from 0")
+        Log.i(
+            TAG,
+            "resetStreamWindow(fileId=$fileId, pos=$pos): windowStart=$windowStart limit=$limit",
+        )
     }
 
     fun invalidateStreamPath(fileId: Int, path: String) {
@@ -561,7 +623,7 @@ class TdFileRepository(
 
         private const val LOW_DISK_WATERMARK_BYTES = 800L * 1024 * 1024
 
-        private const val TAIL_PREFETCH_ENABLED = false
+        private const val TAIL_PREFETCH_ENABLED = true
 
         private const val TAIL_PROBE_BYTES = 4L * 1024 * 1024
         private const val TAIL_PROBE_MIN_BYTES = 128L * 1024

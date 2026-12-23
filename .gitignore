@@ -44,3 +44,7 @@ Thumbs.db
 
 # Kotlin build artifact dir
 .kotlin/
+
+# Python
+__pycache__/
+*.pyc

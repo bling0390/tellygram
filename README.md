@@ -54,7 +54,7 @@ search, multiple accounts. This is a viewer.
 | Gradle | 8.6 (wrapper) |
 | AGP / Kotlin | 8.4.2 / 2.0.20 |
 | UI | Compose for TV, Media3 1.7.1 |
-| Telegram | TDLib — vendored Java bindings in `libtd/` |
+| Telegram | TDLib 1.8.72 — vendored JNI bundle (`TGX-Android/tdlib`) in `libtd/` |
 
 ```bash
 bash scripts/install-sdk.sh            # SDK + platform-tools (one-off)
@@ -80,8 +80,15 @@ compile time and they never appear in the repository.
 
 ## Releasing
 
-- The version lives in **one place**: `baseVersion` in `app/build.gradle.kts`.
-  `versionCode` is derived from it (`1.0.2` → `10002`), so the two cannot drift.
+- The release version lives in **one place**: `baseVersion` in `app/build.gradle.kts`.
+  The release `versionCode` is derived from it (`1.0.2` → `10002`), so the two
+  cannot drift.
+- Debug builds are named after the commit they were built from:
+  `versionName = <baseVersion>-<6-char commit>[-dirty]` (e.g. `1.2.1-d0f5f6`)
+  and the APK is `<versionName>-<abi>.apk` (e.g. `1.2.1-d0f5f6-arm64-v8a.apk`,
+  or `1.2.1-d0f5f6-universal.apk`). A dirty suffix means tracked files had
+  uncommitted changes. Their `versionCode` is the release `versionCode` × 10000
+  + the git commit count.
 - A release is a **tag**:
 
   ```bash
@@ -111,6 +118,7 @@ and lives outside this repository.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the pieces fit together
 - [docs/BUILD.md](docs/BUILD.md) — toolchain, build, troubleshooting
 - [docs/DEV-WORKFLOW.md](docs/DEV-WORKFLOW.md) — the dev loop
+- [docs/TESTING.md](docs/TESTING.md) — emulator regression script and player test cases
 - [docs/RELEASE.md](docs/RELEASE.md) — signing, packaging, distribution
 - [docs/DECISIONS.md](docs/DECISIONS.md) — the decision log
 

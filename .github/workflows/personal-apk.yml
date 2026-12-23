@@ -115,9 +115,9 @@ jobs:
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
           EOF
-          # A minimal local.properties: BUILD_NUMBER bookkeeping needs the file,
-          # and it must NOT carry credentials (they come from the environment).
-          printf 'BUILD_NUMBER=%s\nsdk.dir=%s\n' "${GITHUB_RUN_NUMBER:-1}" "$ANDROID_SDK_ROOT" > local.properties
+          # A minimal local.properties for the SDK path only. It must NOT carry
+          # credentials (they come from the environment).
+          printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > local.properties
 
       - name: Build release APK
         id: build

@@ -78,11 +78,16 @@ class TdDataSource(
             var st = fileRepo.streamState(fileId)
                 ?: throw IOException("streaming state lost for file $fileId")
 
+            if (st.expectedSize > 0L && pos >= st.expectedSize) {
+                return C.RESULT_END_OF_INPUT
+            }
+
             if (st.epoch != openedEpoch) {
-                val newPath = fileRepo.awaitStreamPath(fileId)
-                    ?: throw IOException("stream reset (epoch ${st.epoch}) but no local path for file $fileId")
                 handle.close()
-                handle = RandomAccessFile(newPath, "r").apply { seek(pos) }
+                // The old inode is deleted by the reset: wait for the recreated path and
+                // retry on FileNotFoundException instead of failing on the stale path.
+                handle = openStreamFile(fileId, pos)
+                    ?: throw IOException("stream reset (epoch ${st.epoch}) but no local path for file $fileId")
                 file = handle
                 openedEpoch = st.epoch
                 st = fileRepo.streamState(fileId) ?: st
@@ -107,6 +112,10 @@ class TdDataSource(
                     tf.seek(pos - st.tailStart)
                     val n = tf.read(buffer, offset, canRead.toInt())
                     if (n > 0) {
+                        // read() uses handle.filePointer as the stream position, so the
+                        // prefix handle must advance even when the bytes came from the
+                        // tail side file — otherwise every call re-reads the same atom.
+                        handle.seek(pos + n)
                         if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= n
                         return n
                     }
@@ -117,6 +126,19 @@ class TdDataSource(
                 }
                 sleepBriefly()
                 continue
+            }
+
+            if (!st.completed) {
+                val windowSize = fileRepo.streamWindowBytes
+                val windowStart = st.downloadOffset
+                if (pos < windowStart || pos >= windowStart + windowSize) {
+                    Log.i(
+                        TAG,
+                        "read: pos=$pos outside window [$windowStart, +$windowSize) — re-point",
+                    )
+                    fileRepo.resetStreamWindow(fileId, pos, priority = 1)
+                    continue
+                }
             }
 
             val end = prefixEnd(st, handle)
@@ -177,12 +199,9 @@ class TdDataSource(
             return state.expectedSize.takeIf { it > 0L }
                 ?: runCatching { handle.length() }.getOrDefault(0L)
         }
-        val path = state.path
-        if (state.resetAtMs > 0 && path != null) {
-            val touched = try { File(path).lastModified() } catch (_: SecurityException) { 0L }
-            if (touched < state.resetAtMs) return 0L
-        }
-        return try { handle.length() } catch (_: IOException) { 0L }
+        // TDLib's contiguous-prefix counter is authoritative: after a tail range download the
+        // file can be sparse to the full size, so File.length() would expose a hole as data.
+        return state.downloadOffset + state.downloadedPrefixSize
     }
 
     override fun getUri(): Uri = openedUri ?: Uri.EMPTY

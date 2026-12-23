@@ -1,6 +1,6 @@
 package tv.telegram.td
 
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,23 +19,19 @@ class AudioMediaItemTest {
         performer: String = "Artist",
         fileName: String = "track.mp3",
         mimeType: String = "audio/mpeg",
-        size: Int = 4_200_000,
-    ) = TdApi.Audio(
-        duration,
-        title,
-        performer,
-        fileName,
-        mimeType,
-        null,
-        null,
-        TdApi.File(
-            7,
-            size,
-            size,
-            TdApi.LocalFile("", true, true, false, false, 0, 0, 0),
-            TdApi.RemoteFile("remote", "unique", false, false, 0),
-        ),
-    )
+        size: Long = 4_200_000L,
+    ) = TdApi.Audio().apply {
+        this.duration = duration
+        this.title = title
+        this.performer = performer
+        this.fileName = fileName
+        this.mimeType = mimeType
+        this.audio = TdApi.File().apply {
+            id = 7
+            this.size = size
+            expectedSize = size
+        }
+    }
 
     private fun item(audio: TdApi.Audio) = audioMediaItem(
         messageId = 42L,
@@ -58,7 +54,7 @@ class AudioMediaItemTest {
         assertEquals("Artist", item.performer)
         assertEquals("track.mp3", item.fileName)
         assertEquals("audio/mpeg", item.mimeType)
-        assertEquals(4_200_000, item.fileSize)
+        assertEquals(4_200_000L, item.fileSize)
         // Message-level fields still ride along.
         assertEquals(42L, item.messageId)
         assertEquals(99L, item.chatId)

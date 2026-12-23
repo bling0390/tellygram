@@ -76,13 +76,22 @@ BUILDNUM="${BUILDNUM:-0}"
 VERSION="${VERSION%-debug}"
 VERSION="${VERSION%-release}"
 cd "$DST"
-for f in app-*.apk; do
+for f in *.apk; do
     [ -f "$f" ] || continue
-    # app-<suffix>-<variant>.apk → tellygram-<version>-<variant>-<suffix>.apk
-    if [[ "$f" =~ ^app-(.+)-${VARIANT}\.apk$ ]]; then
-        suffix="${BASH_REMATCH[1]}"  # arm64-v8a, armeabi-v7a, x86_64, x86, universal
-        mv "$f" "tellygram-${VERSION}-${VARIANT}-${suffix}.apk"
-    fi
+    # Old build output: app-<suffix>-<variant>.apk
+    # New debug output: <version>-<abi>.apk (universal included)
+    case "$f" in
+        app-*-${VARIANT}.apk)
+            suffix="${f#app-}"
+            suffix="${suffix%-${VARIANT}.apk}"
+            mv "$f" "tellygram-${VERSION}-${VARIANT}-${suffix}.apk"
+            ;;
+        *)
+            if [[ "$f" =~ -(arm64-v8a|armeabi-v7a|x86_64|x86|universal)\.apk$ ]]; then
+                mv "$f" "tellygram-${VERSION}-${VARIANT}-${BASH_REMATCH[1]}.apk"
+            fi
+            ;;
+    esac
 done
 
 log "✅ Published:"

@@ -1,0 +1,160 @@
+# Testing — player, streaming and TV focus
+
+Last full run: 2026-12-23 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
+debug build `1.2.1-d0f5f6-dirty` with TDLib 1.8.72.
+
+## Automated UI regression
+
+```bash
+python3 scripts/e2e_player_regression.py --serial emulator-5554
+```
+
+Requirements:
+
+- the debug build (`app.tellygram.debug`) is installed and logged in;
+- the default chat `TG-电影-4k` has a video whose duration label is `1:36:18`
+  (override with `--chat` / `--duration`);
+- adb is on `PATH` (or `--adb` / `$ADB`); the script uses Python stdlib only.
+
+The script force-stops and starts the app, drives everything with D-pad keys
+(`adb shell input keyevent`) and reads UI state through `uiautomator dump`.
+It passes 27/27 checks:
+
+| Group | Checks |
+|---|---|
+| C | cold start reaches Home in 20s; chat row focused; video cell focused |
+| P | first frame within limit; `probeTail(...): moov at` present; no `playback error` |
+| F1–F7 | frames change while playing; controller shows time/buttons; UP focuses play; Play/Pause toggles the label and freezes/changes frames |
+| F8–F10 | seeker RIGHT advances ~10s; controller auto-hides after 4s; Center shows it again |
+| F11–F14 | Speed popover lists 0.5x/1.0x/1.5x/2.0x; selecting 1.5x is read back after reopening |
+| F15–F16 | Aspect popover lists 原始比例 / 1:1 / 4:3 / 16:9 |
+| F17–F19 | Info sheet opens with metadata; Back closes it and Info button regains focus |
+| F20–F21 | Back returns to the chat with the same cell focused; reopening resumes near the last position |
+
+Notes:
+
+- A single `uiautomator dump` can take longer than the 4s controller auto-hide.
+  The script polls (`poll_cond` / `poll_times`) and keeps the controller focused
+  on a button while it reads, so do not replace those polls with a single dump.
+- Duration text can be `h:mm:ss`; the time regex must accept both `m:ss` and
+  `h:mm:ss` (this was a real bug in the first version of the script).
+- The script leaves the app playing the test video. Run it with the app logged
+  in; it never taps coordinates and does not need a touchscreen.
+
+## Manual network-condition tests
+
+`adb emu network speed` did **not** throttle TDLib's traffic to the host proxy
+`10.0.2.2:7890` on this setup. Use the transparent SOCKS5 relay instead:
+
+```bash
+echo 0 > /tmp/tvgram_throttle_rate
+nohup python3 scripts/socks_throttle.py 17891 7890 /tmp/tvgram_throttle_rate &
+# local.properties: PROXY_PORT=17891
+./gradlew :app:assembleDebug -Pabi=arm64-v8a
+adb install -r app/build/outputs/apk/debug/1.2.1-d0f5f6-dirty-arm64-v8a.apk
+```
+
+Afterwards restore `PROXY_PORT=7890`, rebuild, install, and kill the relay.
+The rate file is in **bytes per second**; `0` means unlimited.
+
+| Case | Rate | Result (2026-12-23, TDLib 1.8.0 build) |
+|---|---|---|
+| slow network | `600000` (~4.8 Mbps) | tail 4 MB took 5.3s; first frame **8.6s** (normal 3.1s) |
+| tail timeout | `100000` (~0.8 Mbps) | after 20s: `probeTail: tail did not arrive in time (offset=… prefix=2128869 need=4194304)`; fallback resumed sequential download; after restoring `0`, first frame at **101.7s**, no playback error |
+
+## Manual player checklist (2026-12-23)
+
+| Area | What was checked | Result |
+|---|---|---|
+| tail prefetch | 1.56GB non-faststart video: moov found in tail, 3.1s first frame; reopen 3.8s | ✅ |
+| tail prefetch | 2.05GB video: moov found (2.81MB); four consecutive reopens | ✅ |
+| playback | frames differ 2s apart; seek +10s / −10s (`1:11→1:23→1:34→1:27`) | ✅ |
+| seek | 5:08 and 15:27 positions jump in ~1.4s | ✅ |
+| seek (throttled) | seek to an unbuffered 5:00 at 600KB/s: `read: waiting (downloaded=81MB)`; after unlimited restored, download catches up and playback resumes | ✅ |
+| auto-hide | controller hides ~4s after seeker focus; Center shows it again | ✅ |
+| Speed | 1.5x selected; reopening the popover focuses 1.5x | ✅ |
+| Aspect | 原始比例 / 1:1 / 4:3 / 16:9 popover | ✅ |
+| Info | sheet shows duration 1:14:58, 1920×1080, 1.88GB, HEVC 3.4Mbps, AAC 2ch; Back restores focus | ✅ |
+| Next / strip | controller Next switches to the next video; VideoStrip RIGHT+Center does too | ✅ |
+| resume | Back and reopen resumes at the saved position (74s→77s; 85s→87s) | ✅ |
+| unsupported codec | archived-channel HEVC 10-bit video: error page with text and focused Try again | ✅ |
+| popups | chat long-press context menu, delete confirm dialog, album popup, text popup | ✅ |
+| archive | Archived Chats → channel → Video filter: 15 videos from 108 messages; opened album + member | ✅ |
+| startup race | `GoToHome` was lost with replay-0 SharedFlow before the collector; moved to `Channel(BUFFERED)`; multiple cold starts | ✅ |
+| no-moov fallback | archived album member 2,530,463,190B: `no moov in the last 4194304B` → sequential download → first frame after 68.6s, no error | ✅ |
+| play to end | seek to `2:04:10` of `2:04:21` → STATE_ENDED → `deleteLocalFile(2328)` + `startStreaming(2326)` (auto-next) | ✅ |
+| cache eviction | active streaming path now protected from duplicate-fileId eviction (see below); active video kept playing | ✅ |
+| windowed seek | 1:36:18 / 2.6GB: controller at ~1:30 → 60×RIGHT (+600s) → `outside window [0,+64MB) — re-point` / `resetStreamWindow(windowStart=…)` → 10:12, frame back in **1.3s**, no error | ✅ |
+| windowed playback | after the seek, position advanced 10:12 → 10:41 with frames moving; window resets 0 → 67MB → 0 → 67MB … (see thrash note) | ✅ |
+| bounded window | window `limit=67108864` (64MB); current temp sparse file apparent 83MB / ~2–5MB blocks in flight instead of the whole 2.6GB | ✅ |
+
+## TDLib 1.8.72 / int53 upgrade (2026-12-23)
+
+Replaced the 1.8.0-era JNI binding with the prebuilt
+[TGX-Android/tdlib](https://github.com/TGX-Android/tdlib) 1.8.72 bundle
+(commit `efc8bd0…`, package `org.drinkless.tdlib`):
+
+- `libtd/src/main/java/org/drinkless/tdlib/{TdApi,Client}.java`
+- `libtd/src/main/libs/<abi>/{libtdjni,libsslx,libcryptox,libc++_shared}.so`
+  (android-21 libtdjni + openssl; `libc++_shared.so` from NDK 30.0.16248370)
+- `TdClient` calls `System.loadLibrary("tdjni")` before `Client.create` — the TGX
+  `Client` has no static loader (Telegram X loads it elsewhere).
+- API migrations: `SetTdlibParameters(...)` is flat and takes a
+  `databaseEncryptionKey`; `AuthorizationStateWaitEncryptionKey` is gone; user
+  names come from `usernames.activeUsernames`; `isVerified` →
+  `verificationStatus != null`; `bio` is `FormattedText`; `SearchChatMessages`
+  gained topic/sender parameters and returns `FoundChatMessages`; `ViewMessages`
+  takes a `MessageSource`; `AddProxy` takes a `Proxy` object;
+  `TdApi.Function<*>` is generic; the TGX `Client` has no `close()`.
+
+After the upgrade:
+
+- a **2,605,889,364-byte (2.6GB, > Int.MAX_VALUE) video** opens: tail probe found
+  moov at 2,603,254,568 and the first frame arrived in 13.0s; e2e 27/27 passes;
+- an archived `人前…` channel (105 videos) was scanned via a temporary "big items"
+  log: candidates up to 4,090,926,752 bytes. Index 12,
+  **4,025,687,165 bytes (4.03GB) / 1:27:55**, opened: tail probe said no moov →
+  fallback; this file is faststart, so the first frame arrived in 3.2s, controller
+  showed `0:24 / 1:27:54` and the frames advanced. `video.fileSize` was never set
+  (only audio had it) — now filled with `video.video.size`;
+- the same chat's duration labels changed after the TDLib data refresh
+  (`1:00:47` → `1:36:18`, …); the e2e default duration is now `1:36:18`.
+
+The archived no-moov sample also exposed a cache-eviction bug: two fileIds pointed
+at the same local path; `enforceCacheQuota` evicted one while the other was still
+streaming it → `IOException: no local path for file …` / `downloaded=0`.
+`enforceCacheQuota` and `evictInactiveLocalFiles` now also protect the
+`streamingStates[…] .path` values (not just fileIds).
+
+Not covered yet:
+
+- files larger than 4.1GB (the largest verified is 4.03GB);
+- a full-length playback to the end without seeking near it (the end transition
+  was exercised by seeking to `2:04:10` and letting it play out);
+- sign-out/restart with the new `Client` (no `close()` any more — the code only
+  drops the reference after AuthorizationStateClosed).
+
+## Windowed DataSource (2026-12-23)
+
+`TdFileRepository.resetStreamWindow(fileId, pos)` now selects a **64MB window
+aligned down from `pos`** (`windowStart = pos / windowBytes * windowBytes`) and
+requests `DownloadFile(windowStart, limit=min(windowBytes, expected-windowStart))`
+instead of downloading from 0. `windowBytes` is capped at 64MB (32–64MB by RAM).
+`TdDataSource.read`:
+
+- serves tail-moov reads from the tail side file first (tail prefetch still works);
+- returns END once `pos >= expectedSize`;
+- if `pos` is outside `[downloadOffset, downloadOffset + windowBytes)`, calls
+  `resetStreamWindow(fileId, pos)` and re-opens via the existing `openStreamFile`
+  retry loop (handles the deleted inode/ENOENT race);
+- uses `downloadOffset + downloadedPrefixSize` as the readable frontier;
+- `handleUpdateFile` ignores prefix/offset updates whose `downloadOffset` does not
+  match the current window (stale updates from the previous range);
+- a window reset preserves `tailPath/tailStart/tailEnd`, so the moov side file
+  survives seeks; `DeleteFile` drops the previous window before the new range.
+
+Observed: a +600s seek from ~1:30 returned a frame in 1.3s at 10:12 (no 30s wait
+and no error). Rapid 60×RIGHT seeks leave multiple pending reads: logs alternate
+`268MB↔67MB` windows (thrash) while the position still advanced 10:12→10:41 in
+~40s. A follow-up could cancel stale DataSource reads instead of letting each
+re-point the shared window.

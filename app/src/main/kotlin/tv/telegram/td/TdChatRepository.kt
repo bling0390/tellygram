@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 
 class TdChatRepository(
     private val client: TdClient = TdClient,
@@ -188,7 +188,7 @@ class TdChatRepository(
     private suspend fun runSearch(query: String) {
         try {
             val resp = client.execute(
-                TdApi.SearchChats(query, 50),
+                TdApi.SearchChats(query, null, 50),
                 timeoutMs = 3_000L,
             ).valueOrNull<TdApi.Chats>()
             if (resp == null) {
@@ -249,11 +249,11 @@ class TdChatRepository(
 
         val verified = when (val t = resp.type) {
             is TdApi.ChatTypePrivate ->
-                client.execute(TdApi.GetUser(t.userId), timeoutMs = 3_000L).valueOrNull<TdApi.User>()?.isVerified ?: false
+                client.execute(TdApi.GetUser(t.userId), timeoutMs = 3_000L).valueOrNull<TdApi.User>()?.verificationStatus != null
             is TdApi.ChatTypeSecret ->
-                client.execute(TdApi.GetUser(t.userId), timeoutMs = 3_000L).valueOrNull<TdApi.User>()?.isVerified ?: false
+                client.execute(TdApi.GetUser(t.userId), timeoutMs = 3_000L).valueOrNull<TdApi.User>()?.verificationStatus != null
             is TdApi.ChatTypeSupergroup ->
-                client.execute(TdApi.GetSupergroup(t.supergroupId), timeoutMs = 3_000L).valueOrNull<TdApi.Supergroup>()?.isVerified ?: false
+                client.execute(TdApi.GetSupergroup(t.supergroupId), timeoutMs = 3_000L).valueOrNull<TdApi.Supergroup>()?.verificationStatus != null
             else -> false
         }
 
@@ -306,7 +306,7 @@ class TdChatRepository(
         settings.useDefaultMuteFor = false
         settings.muteFor = if (muted) Int.MAX_VALUE else 0
         settings.useDefaultSound = current.useDefaultSound
-        settings.sound = current.sound
+        settings.soundId = current.soundId
         settings.useDefaultShowPreview = current.useDefaultShowPreview
         settings.showPreview = current.showPreview
         settings.useDefaultDisablePinnedMessageNotifications = current.useDefaultDisablePinnedMessageNotifications

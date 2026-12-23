@@ -1,6 +1,6 @@
 package tv.telegram.td
 
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 
 enum class MediaFilter(val label: String) {
     All("ALL"),

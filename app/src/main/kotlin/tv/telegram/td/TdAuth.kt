@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 
 class TdAuth(
     private val client: TdClient = TdClient,
@@ -70,10 +70,11 @@ class TdAuth(
             is TdApi.AuthorizationStateWaitTdlibParameters -> {
                 _state.value = AuthState.WaitTdlibParams
             }
-            is TdApi.AuthorizationStateWaitEncryptionKey -> {
-                _state.value = AuthState.WaitEncryptionKey
-
-                client.send(TdApi.CheckDatabaseEncryptionKey(ByteArray(0)))
+            is TdApi.AuthorizationStateWaitPremiumPurchase,
+            is TdApi.AuthorizationStateWaitEmailAddress,
+            is TdApi.AuthorizationStateWaitEmailCode -> {
+                pendingQrRequest = false
+                _state.value = AuthState.Error("Email/premium login is not supported in this build.")
             }
             is TdApi.AuthorizationStateWaitOtherDeviceConfirmation -> {
 
@@ -122,7 +123,7 @@ class TdAuth(
 
     private suspend fun fetchBio(userId: Long, timeoutMs: Long): String =
         client.execute(TdApi.GetUserFullInfo(userId), timeoutMs)
-            .valueOrNull<TdApi.UserFullInfo>()?.bio
+            .valueOrNull<TdApi.UserFullInfo>()?.bio?.text
             ?.trim()
             ?: ""
 
@@ -132,7 +133,7 @@ class TdAuth(
             id          = resp.id,
             firstName   = resp.firstName,
             lastName    = resp.lastName,
-            username    = resp.username ?: "",
+            username    = resp.usernames?.activeUsernames?.firstOrNull() ?: "",
             phoneNumber = resp.phoneNumber ?: "",
             bio         = fetchBio(resp.id, timeoutMs),
             photoFileId = resp.profilePhoto?.small?.id,

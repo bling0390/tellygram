@@ -413,6 +413,7 @@ internal fun HomeScreen(
                     onMenuOpen = { chat ->
                         scope.launch {
                             menuIsOwner = state.isGroupOwner(chat.id)
+                            returnFocusChatId = chat.id
                             menuChat = chat
                         }
                     },

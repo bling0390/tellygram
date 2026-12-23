@@ -23,7 +23,7 @@ data class MediaItem(
     val performer: String? = null,
     val fileName: String? = null,
     val mimeType: String? = null,
-    val fileSize: Int = 0,
+    val fileSize: Long = 0,
     val albumId: Long = 0,
     val albumSize: Int = 1,
     val albumMembers: List<MediaItem> = emptyList(),

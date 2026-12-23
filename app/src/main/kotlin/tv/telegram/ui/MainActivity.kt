@@ -161,6 +161,7 @@ private fun AppNavHost(viewModel: MainViewModel, backController: BackController)
                 NavEvent.GoToQrCode -> Routes.QR_LOGIN
                 NavEvent.GoToHome -> Routes.HOME_SCREEN
             }
+            android.util.Log.i("HomeNav", "nav event -> ${event::class.simpleName}")
             navController.navigate(target) {
                 popUpTo(navController.graph.id) {
                     inclusive = true

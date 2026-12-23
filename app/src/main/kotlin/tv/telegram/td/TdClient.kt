@@ -16,8 +16,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.drinkless.td.libcore.telegram.Client
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.Client
+import org.drinkless.tdlib.TdApi
 import tv.telegram.BuildConfig
 import java.io.File
 
@@ -65,6 +65,11 @@ object TdClient {
             File(filesDirectory).mkdirs()
         }.onFailure { Log.w(TAG, "Failed to ensure TDLib dirs", it) }
 
+        // The TGX TDLib bundle registers its JNI methods via RegisterNatives; its
+        // Client class has no static initializer, so the library must be loaded here.
+        runCatching { System.loadLibrary("tdjni") }
+            .onFailure { Log.w(TAG, "loadLibrary(tdjni) failed", it) }
+
         val c = Client.create(
             { obj -> dispatchUpdate(obj) },
             { e -> Log.w("TDLib-update", "update handler threw", e) },
@@ -73,23 +78,24 @@ object TdClient {
         client = c
         Log.i(TAG, "TDLib client created; sending setTdlibParameters")
 
-        val params = TdApi.TdlibParameters().apply {
-            this.apiId = apiId
-            this.apiHash = apiHash
-            systemLanguageCode = "en"
-            deviceModel = "Tellygram TV"
-            systemVersion = "Android TV"
-            applicationVersion = BuildConfig.VERSION_NAME
-            this.databaseDirectory = databaseDirectory
-            this.filesDirectory = filesDirectory
-            useFileDatabase = true
-            useChatInfoDatabase = true
-            useMessageDatabase = true
-            useSecretChats = false
-            enableStorageOptimizer = true
-            ignoreFileNames = false
-        }
-        send(TdApi.SetTdlibParameters(params))
+        send(
+            TdApi.SetTdlibParameters(
+                false,
+                databaseDirectory,
+                filesDirectory,
+                ByteArray(0),
+                true,
+                true,
+                true,
+                false,
+                apiId,
+                apiHash,
+                "en",
+                "Tellygram TV",
+                "Android TV",
+                BuildConfig.VERSION_NAME,
+            ),
+        )
     }
 
     fun enableProxy(
@@ -114,10 +120,10 @@ object TdClient {
         }
         Log.i(TAG, "Enabling $type proxy → $host:$port")
 
-        send(TdApi.AddProxy(host, port, true, proxyType))
+        send(TdApi.AddProxy(TdApi.Proxy(host, port, proxyType), true, ""))
     }
 
-    fun send(query: TdApi.Function, onResult: ((TdApi.Object) -> Unit)? = null) {
+    fun send(query: TdApi.Function<*>, onResult: ((TdApi.Object) -> Unit)? = null) {
         val c = client
         if (c == null) {
             Log.w(TAG, "send() before start(); dropping ${query.javaClass.simpleName}")
@@ -138,7 +144,7 @@ object TdClient {
         }
     }
 
-    suspend fun execute(query: TdApi.Function, timeoutMs: Long = 10_000L): TdResult {
+    suspend fun execute(query: TdApi.Function<*>, timeoutMs: Long = 10_000L): TdResult {
         val c = client ?: run {
             Log.w(TAG, "execute() before start(); dropping ${query.javaClass.simpleName}")
             return TdResult.TransportError(IllegalStateException("TDLib client not started"))
@@ -169,7 +175,8 @@ object TdClient {
         }
         Log.i(TAG, "Stopping TDLib client")
         runCatching { c.send(TdApi.Close(), null) }
-        runCatching { c.close() }
+        // The newer TGX TDLib Java bundle has no Client.close(); TdAuth only gets
+        // here after AuthorizationStateClosed, so dropping the reference is enough.
         client = null
         started = false
         Log.i(TAG, "TDLib client stopped")

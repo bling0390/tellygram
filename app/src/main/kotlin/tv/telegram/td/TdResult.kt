@@ -1,6 +1,6 @@
 package tv.telegram.td
 
-import org.drinkless.td.libcore.telegram.TdApi
+import org.drinkless.tdlib.TdApi
 
 sealed class TdResult {
     data class Ok(val value: TdApi.Object) : TdResult()
