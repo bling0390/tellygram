@@ -1,7 +1,7 @@
 # Testing — player, streaming and TV focus
 
 Last full run: 2026-12-25 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
-debug build `1.3.1-afb4f3-dirty` with TDLib 1.8.72 and NextLib 1.7.1-0.9.0.
+debug build `1.3.8-eb4e2d-dirty` — **35/35** checks (including TC-L1–L8).
 
 ## Automated UI regression
 
@@ -14,11 +14,13 @@ Requirements:
 - the debug build (`app.tellygram.debug`) is installed and logged in;
 - the default chat `TG-电影-4k` has a video whose duration label is `2:06:27`
   (override with `--chat` / `--duration`; `--max-first-frame-s`, default 60s);
+- the app starts in English (the L block restores English before the player
+  checks);
 - adb is on `PATH` (or `--adb` / `$ADB`); the script uses Python stdlib only.
 
 The script force-stops and starts the app, drives everything with D-pad keys
 (`adb shell input keyevent`) and reads UI state through `uiautomator dump`.
-It passes 27/27 checks:
+It passes 35/35 checks:
 
 | Group | Checks |
 |---|---|
@@ -27,9 +29,10 @@ It passes 27/27 checks:
 | F1–F7 | frames change while playing; controller shows time/buttons; UP focuses play; Play/Pause toggles the label and freezes/changes frames |
 | F8–F10 | seeker RIGHT advances ~10s; controller auto-hides after 4s; Center shows it again |
 | F11–F14 | Speed popover lists 0.5x/1.0x/1.5x/2.0x; selecting 1.5x is read back after reopening |
-| F15–F16 | Aspect popover lists 原始比例 / 1:1 / 4:3 / 16:9 |
+| F15–F16 | Aspect popover lists Original / 1:1 / 4:3 / 16:9 |
 | F17–F19 | Info sheet opens with metadata; Back closes it and Info button regains focus |
 | F20–F21 | Back returns to the chat with the same cell focused; reopening resumes near the last position |
+| L1–L8 | Preferred Language: starts `[en]`; lists all three locales; switch 简体中文 → `[zh-CN]` and 繁體中文 → `[zh-TW]` are immediate; **every** switch survives a force-stop cold start via `cmd locale get-app-locales`; switch back to English before the player checks |
 
 Notes:
 
@@ -325,7 +328,9 @@ Found and fixed:
 - `SettingsRulesTest` now asserts full string-key parity for both Chinese
   locales and that `locales_config.xml` matches `Language.entries`.
 
-E2E on **emulator-5554**, debug build `1.3.8-eb4e2d-dirty`, logged in. Each
+The same flow is now part of the automated regression (`TC-L1`–`TC-L8` in
+`scripts/e2e_player_regression.py`), which restores English before the player
+checks. E2E on **emulator-5554**, debug build `1.3.8-eb4e2d-dirty`, logged in. Each
 step checked both UI text and `adb shell cmd locale get-app-locales
 app.tellygram.debug`; every language was then force-stopped and cold-started:
 

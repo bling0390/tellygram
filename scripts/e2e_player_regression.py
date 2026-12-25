@@ -15,6 +15,12 @@ duration label is "1:00:47". The card does not have to be the 1.56GB one we
 used while developing, but the timing assertions below assume a video large
 enough that the tail-prefetch path is exercised. A different chat/video can
 be selected with --chat / --duration.
+
+The language block (TC-L1..L8) starts from the English home screen, cycles to
+Simplified Chinese, Traditional Chinese and back to English using the real
+Settings → Preferred Language UI and force-stop restarts, and is verified via
+`adb shell cmd locale get-app-locales`. It restores English before the player
+checks.
 """
 from __future__ import annotations
 
@@ -173,6 +179,101 @@ def file_md5(data: bytes) -> str:
     return hashlib.md5(data).hexdigest()
 
 
+def app_locale(d: "Device") -> str:
+    out = d.adb("shell", "cmd", "locale", "get-app-locales", d.package)
+    m = re.search(r"\[([^\]]*)\]", out)
+    return m.group(1) if m else ""
+
+
+def run_language_cases(d: "Device", res: Results, activity: str) -> None:
+    """TC-L: picker in all three locales, immediate switch and persistence."""
+
+    def restart(marker: str):
+        d.adb("shell", "am", "force-stop", d.package)
+        d.adb("shell", "am", "start", "-n", f"{d.package}/{activity}")
+        return wait_until(
+            lambda: (lambda t: t if marker in d.texts(t) else None)(d.dump()),
+            timeout_s=20,
+        )
+
+    def open_picker(section: str) -> bool:
+        if d.focused(d.dump()) in ("Chat", "聊天"):
+            d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.3)
+            d.key("KEYCODE_DPAD_CENTER"); time.sleep(1.2)
+        for _ in range(10):
+            if d.focused(d.dump()) == section:
+                break
+            d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+        if d.focused(d.dump()) != section:
+            return False
+        d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.4)
+        return d.focused(d.dump()) == "English"
+
+    res.check("TC-L1 cold start language is English", app_locale(d) == "en", app_locale(d))
+    if not open_picker("Preferred Language"):
+        res.check("TC-L2 Preferred Language picker opens", False)
+        return
+    tx = d.texts(d.dump())
+    res.check(
+        "TC-L2 Preferred Language lists all three locales",
+        all(x in tx for x in ("Language", "English", "简体中文", "繁體中文")),
+    )
+
+    d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+    d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.5)
+    switched = poll_cond(lambda: app_locale(d) == "zh-CN", 15)
+    tx = d.texts(d.dump())
+    res.check(
+        "TC-L3 switch to Simplified Chinese is immediate",
+        switched and all(x in tx for x in ("聊天", "设置", "偏好语言")),
+        app_locale(d),
+    )
+    home = restart("已归档会话")
+    res.check(
+        "TC-L4 Simplified Chinese survives force-stop restart",
+        home is not None and app_locale(d) == "zh-CN",
+        app_locale(d),
+    )
+
+    if not open_picker("偏好语言"):
+        res.check("TC-L5 Traditional Chinese picker opens", False)
+        return
+    d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.25)
+    d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.25)
+    d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.5)
+    switched = poll_cond(lambda: app_locale(d) == "zh-TW", 15)
+    tx = d.texts(d.dump())
+    res.check(
+        "TC-L5 switch to Traditional Chinese is immediate",
+        switched and all(x in tx for x in ("聊天", "設定", "偏好語言")),
+        app_locale(d),
+    )
+    home = restart("已封存對話")
+    res.check(
+        "TC-L6 Traditional Chinese survives force-stop restart",
+        home is not None and app_locale(d) == "zh-TW",
+        app_locale(d),
+    )
+
+    if not open_picker("偏好語言"):
+        res.check("TC-L7 English picker opens", False)
+        return
+    d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.5)
+    switched = poll_cond(lambda: app_locale(d) == "en", 15)
+    tx = d.texts(d.dump())
+    res.check(
+        "TC-L7 switch back to English is immediate",
+        switched and all(x in tx for x in ("Chat", "Setting", "Preferred Language")),
+        app_locale(d),
+    )
+    home = restart("Archived Chats")
+    res.check(
+        "TC-L8 English survives force-stop restart",
+        home is not None and app_locale(d) == "en",
+        app_locale(d),
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL", "emulator-5554"))
@@ -201,8 +302,11 @@ def main() -> int:
     if home is None:
         return res.summary()
 
+    # ── 1b. Preferred Language: all three locales + cold-start persistence ──
+    run_language_cases(d, res, args.activity)
+
     # ── 2. select chat, select the video cell ───────────────────────────
-    for _ in range(8):
+    for _ in range(20):
         f = d.focused(d.dump())
         if args.chat in f:
             break
@@ -312,7 +416,7 @@ def main() -> int:
     d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.6)
     at = d.texts(d.dump())
     res.check("TC-F16 aspect popover lists options",
-              all(x in at for x in ("原始比例", "1:1", "4:3", "16:9")))
+              all(x in at for x in ("Original", "1:1", "4:3", "16:9")))
     d.key("KEYCODE_BACK"); time.sleep(0.4)
 
     # ── 11. info sheet ─────────────────────────────────────────────────
