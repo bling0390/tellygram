@@ -14,7 +14,7 @@ first, leanback UI, no phone in hand.
 *The home screen — the design frame this implementation is measured against: the
 chat list on the left, the media filter chips and the media wall on the right.*
 
-**Status:** working app, released as `v1.3.0`. Distributed as a self-built APK —
+**Status:** working app, released as `v1.3.1`. Distributed as a self-built APK —
 there is no Play Store listing.
 
 ## Install (nothing to compile)

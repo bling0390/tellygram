@@ -57,7 +57,7 @@ android {
     val proxyUser = localProps.getProperty("PROXY_USER", "")
     val proxyPass = localProps.getProperty("PROXY_PASS", "")
 
-    val baseVersion = "1.3.0"
+    val baseVersion = "1.3.1"
 
     val versionParts = baseVersion.split(".").mapNotNull { it.toIntOrNull() }
     require(versionParts.isNotEmpty()) { "baseVersion must look like 1.2.3" }
