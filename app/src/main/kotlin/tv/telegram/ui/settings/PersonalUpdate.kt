@@ -43,7 +43,7 @@ internal const val KEY_UPDATE_APK = "apk"
 internal const val KEY_UPDATE_VERSION = "version"
 internal const val KEY_UPDATE_SIZE = "size"
 internal const val KEY_UPDATE_ERROR = "error"
-private const val KEY_UPDATE_TARGET = "target"
+internal const val KEY_UPDATE_TARGET = "target"
 private const val UPDATE_API_BASE = "https://tellygram.app"
 private const val UPDATE_POLL_MS = 5_000L
 private const val UPDATE_DEADLINE_MS = 8 * 60_000L
@@ -54,7 +54,7 @@ internal sealed interface UpdateUiState {
     data object Idle : UpdateUiState
     data class Running(val stage: UpdateStage) : UpdateUiState
     data class Ready(val version: String, val apkPath: String, val sizeBytes: Long) : UpdateUiState
-    data class Failed(val message: String) : UpdateUiState
+    data class Failed(val message: String, val targetVersion: String = "") : UpdateUiState
 }
 
 internal object PersonalUpdate {
@@ -132,6 +132,7 @@ internal fun updateUiState(workInfo: WorkInfo, context: Context): UpdateUiState 
         WorkInfo.State.FAILED -> UpdateUiState.Failed(
             workInfo.outputData.getString(KEY_UPDATE_ERROR)
                 ?: context.getString(R.string.settings_update_failed_build),
+            workInfo.outputData.getString(KEY_UPDATE_TARGET).orEmpty(),
         )
         WorkInfo.State.CANCELLED,
         WorkInfo.State.BLOCKED,
@@ -231,8 +232,15 @@ internal class PersonalUpdateWorker(
         return null
     }
 
-    private fun fail(message: String): Result =
-        Result.failure(workDataOf(KEY_UPDATE_ERROR to message))
+    private fun fail(message: String): Result {
+        Log.w(TAG, "update failed: $message")
+        return Result.failure(
+            workDataOf(
+                KEY_UPDATE_ERROR to message,
+                KEY_UPDATE_TARGET to inputData.getString(KEY_UPDATE_TARGET).orEmpty(),
+            ),
+        )
+    }
 
     private fun messageFor(context: Context, status: Int): String = when (status) {
         429 -> context.getString(R.string.settings_update_failed_rate_limited)
@@ -301,7 +309,7 @@ internal class PersonalUpdateWorker(
     }
 
     private fun downloadApk(context: Context, url: String, version: String): File {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val dir = File(context.filesDir, "updates").apply { mkdirs() }
         val out = File(dir, "tellygram-$version.apk")
         val part = File(dir, "tellygram-$version.apk.part")
         out.delete()

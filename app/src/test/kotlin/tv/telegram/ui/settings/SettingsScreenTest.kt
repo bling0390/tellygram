@@ -71,8 +71,6 @@ class SettingsScreenTest {
         checkForUpdate: suspend (String) -> UpdateCheck = { UpdateCheck.UpToDate },
         updateState: UpdateUiState = UpdateUiState.Idle,
         onUpdate: (String) -> Unit = {},
-        onCancelUpdate: () -> Unit = {},
-        onDismissUpdate: () -> Unit = {},
         onInstallUpdate: () -> Unit = {},
     ) {
         rule.setContent {
@@ -82,8 +80,6 @@ class SettingsScreenTest {
                 checkForUpdate = checkForUpdate,
                 updateState = updateState,
                 onUpdate = onUpdate,
-                onCancelUpdate = onCancelUpdate,
-                onDismissUpdate = onDismissUpdate,
                 onInstallUpdate = onInstallUpdate,
             )
         }
@@ -162,37 +158,25 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `an update in progress shows its stage and can be cancelled`() {
-        var cancelled = false
-        show(
-            updateState = UpdateUiState.Running(UpdateStage.Building),
-            onCancelUpdate = { cancelled = true },
-        )
-
-        rule.onNodeWithText("Updating Tellygram").assertExists()
-        rule.onNodeWithText("Building your APK on GitHub Actions…").assertExists()
-        rule.onNodeWithTag("settings-update-progress-confirm").requestFocus()
-        rule.waitForIdle()
-        rule.onNodeWithTag("settings-update-progress-confirm")
-            .performKeyInput { pressKey(Key.DirectionCenter) }
-        rule.waitForIdle()
-
-        assertTrue(cancelled)
+    fun `an update in progress shows the background preparing label`() {
+        show(updateState = UpdateUiState.Running(UpdateStage.Building))
+        select("About")
+        rule.onNodeWithText("Preparing update in the background…").assertExists()
     }
 
     @Test
-    fun `a downloaded update offers install`() {
+    fun `a downloaded update row starts the installer`() {
         var installed = false
         show(
             updateState = UpdateUiState.Ready("2.0.0", "/tmp/update.apk", 123L),
             onInstallUpdate = { installed = true },
         )
+        select("About")
 
-        rule.onNodeWithText("Update ready").assertExists()
-        rule.onNodeWithText("Version 2.0.0 has been downloaded. Install it now?").assertExists()
-        rule.onNodeWithTag("settings-update-ready-confirm").requestFocus()
+        rule.onNodeWithText("Update downloaded — press OK to install").assertExists()
+        rule.onNodeWithTag("settings-check-updates").requestFocus()
         rule.waitForIdle()
-        rule.onNodeWithTag("settings-update-ready-confirm")
+        rule.onNodeWithTag("settings-check-updates")
             .performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
 
@@ -200,22 +184,22 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `a failed update shows its message and can be dismissed`() {
-        var dismissed = false
+    fun `a failed update retries the same target version`() {
+        var retried: String? = null
         show(
-            updateState = UpdateUiState.Failed("The build failed on GitHub Actions. Try again later."),
-            onDismissUpdate = { dismissed = true },
+            updateState = UpdateUiState.Failed("boom", targetVersion = "1.0.129"),
+            onUpdate = { version -> retried = version },
         )
+        select("About")
 
-        rule.onNodeWithText("Update failed").assertExists()
-        rule.onNodeWithText("The build failed on GitHub Actions. Try again later.").assertExists()
-        rule.onNodeWithTag("settings-update-failed-confirm").requestFocus()
+        rule.onNodeWithText("Update failed — press OK to retry").assertExists()
+        rule.onNodeWithTag("settings-check-updates").requestFocus()
         rule.waitForIdle()
-        rule.onNodeWithTag("settings-update-failed-confirm")
+        rule.onNodeWithTag("settings-check-updates")
             .performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
 
-        assertTrue(dismissed)
+        assertEquals("1.0.129", retried)
     }
 
     @Test

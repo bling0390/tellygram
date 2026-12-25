@@ -97,6 +97,9 @@
     <string name="settings_about_row_version">Version</string>
     <string name="settings_about_row_license">License</string>
     <string name="settings_about_row_check_updates">Check for updates</string>
+    <string name="settings_update_preparing">Preparing update in the background…</string>
+    <string name="settings_update_ready_action">Update downloaded — press OK to install</string>
+    <string name="settings_update_failed_action">Update failed — press OK to retry</string>
     <string name="settings_check_updates_checking">Checking…</string>
     <string name="settings_update_title">Check for updates</string>
     <string name="settings_update_latest">You are on the latest version (%1$s).</string>

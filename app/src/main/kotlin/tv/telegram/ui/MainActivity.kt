@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import androidx.navigation.NavType
@@ -73,6 +77,7 @@ import tv.telegram.ui.login.ColdStartScreen
 import tv.telegram.ui.login.QrCodeScreen
 import tv.telegram.ui.photo.PhotoPreviewScreen
 import tv.telegram.ui.player.PlayerScreen
+import tv.telegram.ui.settings.UpdateUiState
 import tv.telegram.ui.search.SearchScreen
 import tv.telegram.ui.settings.SettingsScreen
 import tv.telegram.ui.home.HomeScreen
@@ -131,6 +136,26 @@ private fun AppNavHost(viewModel: MainViewModel, backController: BackController)
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val inHome = showsRail(currentRoute)
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            appResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val inAnyPlayer = currentRoute == Routes.PLAYER ||
+        currentRoute == Routes.PLAYER_AT ||
+        currentRoute == Routes.AUDIO_PLAYER
+    LaunchedEffect(updateState, appResumed, currentRoute) {
+        if (appResumed && !inAnyPlayer && updateState is UpdateUiState.Ready) {
+            viewModel.maybeAutoInstall()
+        }
+    }
 
     val settingsRailFocus = remember { FocusRequester() }
     val chatsRailFocus = remember { FocusRequester() }
@@ -345,15 +370,12 @@ private fun AppNavHost(viewModel: MainViewModel, backController: BackController)
                 popExitTransition = { ExitTransition.None },
                     route = Routes.HOME_SETTINGS,
                 ) {
-                    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                     SettingsScreen(
                         state = viewModel,
                         contentEntryFocus = settingsContentFocus,
                         topBarFocus = settingTabFocus,
                         updateState = updateState,
                         onUpdate = viewModel::startUpdate,
-                        onCancelUpdate = viewModel::cancelUpdate,
-                        onDismissUpdate = viewModel::dismissUpdate,
                         onInstallUpdate = viewModel::installUpdate,
                     )
                 }

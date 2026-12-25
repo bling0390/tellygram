@@ -194,6 +194,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     internal val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var updateObserver: Job? = null
+    private var autoInstallAttemptedVersion: String? = null
 
     private fun observeUpdateWork(id: java.util.UUID) {
         updateObserver?.cancel()
@@ -227,23 +228,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
 
     fun startUpdate(targetVersion: String) {
         val id = PersonalUpdate.start(getApplication(), targetVersion)
+        autoInstallAttemptedVersion = null
         _updateState.value = UpdateUiState.Running(UpdateStage.Requesting)
         observeUpdateWork(id)
     }
 
-    fun cancelUpdate() {
-        PersonalUpdate.cancel(getApplication())
-    }
-
-    fun dismissUpdate() {
-        updateObserver?.cancel()
-        updateObserver = null
-        PersonalUpdate.forgetWork(getApplication())
-        _updateState.value = UpdateUiState.Idle
-    }
-
     fun installUpdate() {
         val ready = _updateState.value as? UpdateUiState.Ready ?: return
+        PersonalUpdate.install(getApplication(), ready.apkPath)
+    }
+
+    /** App foreground, non-player route: launch the system installer once per downloaded version. */
+    fun maybeAutoInstall() {
+        val ready = _updateState.value as? UpdateUiState.Ready ?: return
+        if (autoInstallAttemptedVersion == ready.version) return
+        autoInstallAttemptedVersion = ready.version
         PersonalUpdate.install(getApplication(), ready.apkPath)
     }
 

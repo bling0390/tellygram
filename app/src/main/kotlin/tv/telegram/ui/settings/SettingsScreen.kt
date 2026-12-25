@@ -76,8 +76,6 @@ internal fun SettingsScreen(
     checkForUpdate: suspend (String) -> UpdateCheck = ::fetchLatestRelease,
     updateState: UpdateUiState = UpdateUiState.Idle,
     onUpdate: (String) -> Unit = {},
-    onCancelUpdate: () -> Unit = {},
-    onDismissUpdate: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
 ) {
     var selected by remember { mutableStateOf(SettingsSection.Accounts) }
@@ -156,25 +154,46 @@ internal fun SettingsScreen(
                     PaneTitle(stringResource(R.string.settings_about))
                     VersionRow(versionName)
                     LicenseRow()
+                    val updateStatusLabel = when (updateState) {
+                        is UpdateUiState.Running -> stringResource(R.string.settings_update_preparing)
+                        is UpdateUiState.Ready -> stringResource(R.string.settings_update_ready_action)
+                        is UpdateUiState.Failed -> stringResource(R.string.settings_update_failed_action)
+                        UpdateUiState.Idle -> null
+                    }
+                    val checkForUpdatesNow: () -> Unit = {
+                        if (!checking) {
+                            checking = true
+                            scope.launch {
+                                val result = runCatching { checkForUpdate(versionName) }
+                                    .getOrElse { UpdateCheck.Failed(UpdateFailure.Network) }
+                                checking = false
+                                updateDialog = when (result) {
+                                    is UpdateCheck.UpToDate -> UpdateDialog.UpToDate
+                                    is UpdateCheck.Available ->
+                                        UpdateDialog.Available(result.version, result.notes)
+                                    is UpdateCheck.Failed -> UpdateDialog.Failed(result.kind)
+                                }
+                            }
+                        }
+                    }
                     CheckForUpdatesRow(
                         leftRequester = selectedSectionFocus,
                         entryRequester = paneEntryFocus,
                         firstRequester = paneFirstFocus,
                         checking = checking,
+                        statusLabel = updateStatusLabel,
                         onClick = {
-                            if (!checking) {
-                                checking = true
-                                scope.launch {
-                                    val result = runCatching { checkForUpdate(versionName) }
-                                        .getOrElse { UpdateCheck.Failed(UpdateFailure.Network) }
-                                    checking = false
-                                    updateDialog = when (result) {
-                                        is UpdateCheck.UpToDate -> UpdateDialog.UpToDate
-                                        is UpdateCheck.Available ->
-                                            UpdateDialog.Available(result.version, result.notes)
-                                        is UpdateCheck.Failed -> UpdateDialog.Failed(result.kind)
+                            when (val state = updateState) {
+                                is UpdateUiState.Ready -> onInstallUpdate()
+                                is UpdateUiState.Failed -> {
+                                    if (state.targetVersion.isNotBlank()) {
+                                        onUpdate(state.targetVersion)
+                                    } else {
+                                        checkForUpdatesNow()
                                     }
                                 }
+                                is UpdateUiState.Running -> Unit
+                                UpdateUiState.Idle -> checkForUpdatesNow()
                             }
                         },
                     )
@@ -284,37 +303,6 @@ internal fun SettingsScreen(
             }
         }
 
-        when (val update = updateState) {
-            is UpdateUiState.Running -> ConfirmDialog(
-                title = stringResource(R.string.settings_update_progress_title),
-                text = stringResource(update.stage.messageRes()),
-                onDismiss = {},
-                confirmLabel = stringResource(R.string.settings_update_progress_cancel),
-                onConfirm = onCancelUpdate,
-                tagPrefix = "settings-update-progress",
-            )
-
-            is UpdateUiState.Ready -> ConfirmDialog(
-                title = stringResource(R.string.settings_update_ready_title),
-                text = stringResource(R.string.settings_update_ready, update.version),
-                onDismiss = onDismissUpdate,
-                confirmLabel = stringResource(R.string.settings_update_install),
-                cancelLabel = stringResource(R.string.settings_update_later),
-                onConfirm = onInstallUpdate,
-                tagPrefix = "settings-update-ready",
-            )
-
-            is UpdateUiState.Failed -> ConfirmDialog(
-                title = stringResource(R.string.settings_update_failed_title),
-                text = update.message,
-                onDismiss = onDismissUpdate,
-                confirmLabel = stringResource(R.string.settings_update_ok),
-                onConfirm = onDismissUpdate,
-                tagPrefix = "settings-update-failed",
-            )
-
-            UpdateUiState.Idle -> Unit
-        }
     }
 }
 
@@ -328,13 +316,6 @@ private fun UpdateFailure.messageRes(): Int = when (this) {
     UpdateFailure.Network -> R.string.settings_update_failed_network
     UpdateFailure.Http -> R.string.settings_update_failed_http
     UpdateFailure.Parse -> R.string.settings_update_failed_parse
-}
-
-private fun UpdateStage.messageRes(): Int = when (this) {
-    UpdateStage.Requesting -> R.string.settings_update_progress_requesting
-    UpdateStage.Building -> R.string.settings_update_progress_building
-    UpdateStage.Downloading -> R.string.settings_update_progress_downloading
-    UpdateStage.Verifying -> R.string.settings_update_progress_verifying
 }
 
 private enum class SettingsSection(val labelRes: Int, val icon: ImageVector) {
@@ -449,9 +430,10 @@ private fun CheckForUpdatesRow(
     entryRequester: FocusRequester? = null,
     firstRequester: FocusRequester? = null,
     checking: Boolean = false,
+    statusLabel: String? = null,
     onClick: () -> Unit = {},
 ) = ActionRow(
-    label = stringResource(
+    label = statusLabel ?: stringResource(
         if (checking) R.string.settings_check_updates_checking
         else R.string.settings_about_row_check_updates,
     ),

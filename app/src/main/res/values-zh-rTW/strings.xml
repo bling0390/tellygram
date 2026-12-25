@@ -84,6 +84,9 @@
     <string name="settings_about_row_version">版本</string>
     <string name="settings_about_row_license">開源授權</string>
     <string name="settings_about_row_check_updates">檢查更新</string>
+    <string name="settings_update_preparing">正在背景下載更新…</string>
+    <string name="settings_update_ready_action">更新已下載 · 按 OK 安裝</string>
+    <string name="settings_update_failed_action">更新失敗 · 按 OK 重試</string>
     <string name="settings_about_license_value">GPL-3.0</string>
     <string name="settings_account_row_id">ID</string>
     <string name="settings_account_row_username">使用者名稱</string>
