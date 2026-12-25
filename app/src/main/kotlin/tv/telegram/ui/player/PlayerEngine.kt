@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import tv.telegram.td.TdDataSource
 import tv.telegram.td.TdDataSourceFactory
 import tv.telegram.td.TdFileRepository
@@ -28,10 +29,20 @@ internal enum class EngineErrorKind {
 internal class PlayerEngine(
     context: Context,
     fileRepo: TdFileRepository,
+    preferSoftwareVideo: Boolean = false,
 ) {
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(
-            DefaultRenderersFactory(context).setEnableDecoderFallback(true),
+            NextRenderersFactory(context).apply {
+                setEnableDecoderFallback(true)
+                setExtensionRendererMode(
+                    if (preferSoftwareVideo) {
+                        DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                    } else {
+                        DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                    },
+                )
+            },
         )
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setMediaSourceFactory(

@@ -203,6 +203,8 @@ fun PlayerScreen(
     val canStream = current.type == MediaType.Video && current.supportsStreaming &&
         currentPath == null && !forceLocalPlayback
     var retryTick by remember(current.fileId) { mutableIntStateOf(0) }
+    var softwareFallback by remember(current.fileId) { mutableStateOf(false) }
+    var softwareFallbackTried by remember(current.fileId) { mutableStateOf(false) }
     LaunchedEffect(current.fileId, retryTick) {
         if (canStream) {
             viewModel.fileRepo.startStreaming(current.fileId, priority = 32)
@@ -231,7 +233,9 @@ fun PlayerScreen(
         return
     }
 
-    val engine = remember(current.fileId) { PlayerEngine(context, viewModel.fileRepo) }
+    val engine = remember(current.fileId, softwareFallback) {
+        PlayerEngine(context, viewModel.fileRepo, preferSoftwareVideo = softwareFallback)
+    }
     val exo = engine.player
     DisposableEffect(exo) {
         val listener = object : Player.Listener {
@@ -334,6 +338,21 @@ fun PlayerScreen(
                     firstFrameRendered = false
                     isBuffering = false
                     retryTick++
+                    return
+                }
+                if (kind == EngineErrorKind.UnsupportedCodec && !softwareFallbackTried) {
+                    softwareFallbackTried = true
+                    softwareFallback = true
+                    playerError = null
+                    playerErrorUnsupportedCodec = false
+                    mediaPrepared = false
+                    firstFrameRendered = false
+                    isBuffering = false
+                    retryTick++
+                    Log.w(
+                        TAG,
+                        "unsupported codec for ${current.fileId}; retrying with FFmpeg software video renderer",
+                    )
                     return
                 }
                 playerError = error.errorCodeName + ": " + (error.message ?: "")

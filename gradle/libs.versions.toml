@@ -25,6 +25,7 @@ navigation-compose = "2.8.0"
 
 # Media
 media3             = "1.7.1"
+nextlib            = "1.7.1-0.9.0"
 coil               = "2.7.0"
 desugar-jdk-libs   = "2.1.2"
 
@@ -72,6 +73,7 @@ androidx-media3-ui          = { module = "androidx.media3:media3-ui",           
 androidx-media3-common      = { module = "androidx.media3:media3-common",               version.ref = "media3" }
 androidx-media3-datasource  = { module = "androidx.media3:media3-datasource",           version.ref = "media3" }
 androidx-media3-ui-compose  = { module = "androidx.media3:media3-ui-compose",           version.ref = "media3" }
+nextlib-media3ext           = { module = "io.github.anilbeesetti:nextlib-media3ext",   version.ref = "nextlib" }
 
 # Coil (image loading)
 coil-compose               = { module = "io.coil-kt:coil-compose",                    version.ref = "coil" }

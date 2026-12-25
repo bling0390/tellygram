@@ -1,7 +1,7 @@
 # Testing — player, streaming and TV focus
 
-Last full run: 2026-12-23 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
-debug build `1.2.1-d0f5f6-dirty` with TDLib 1.8.72.
+Last full run: 2026-12-25 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
+debug build `1.3.1-afb4f3-dirty` with TDLib 1.8.72 and NextLib 1.7.1-0.9.0.
 
 ## Automated UI regression
 
@@ -12,8 +12,8 @@ python3 scripts/e2e_player_regression.py --serial emulator-5554
 Requirements:
 
 - the debug build (`app.tellygram.debug`) is installed and logged in;
-- the default chat `TG-电影-4k` has a video whose duration label is `1:36:18`
-  (override with `--chat` / `--duration`);
+- the default chat `TG-电影-4k` has a video whose duration label is `2:06:27`
+  (override with `--chat` / `--duration`; `--max-first-frame-s`, default 60s);
 - adb is on `PATH` (or `--adb` / `$ADB`); the script uses Python stdlib only.
 
 The script force-stops and starts the app, drives everything with D-pad keys
@@ -118,7 +118,29 @@ After the upgrade:
   showed `0:24 / 1:27:54` and the frames advanced. `video.fileSize` was never set
   (only audio had it) — now filled with `video.video.size`;
 - the same chat's duration labels changed after the TDLib data refresh
-  (`1:00:47` → `1:36:18`, …); the e2e default duration is now `1:36:18`.
+  (`1:00:47` → `1:36:18` → `2:06:27`, …); the e2e default duration is now `2:06:27`.
+
+### FFmpeg video software fallback (2026-12-25)
+
+NextLib 1.7.1-0.9.0 (the Media3 1.7.1-aligned build; GPL-3.0) is wired
+through `NextRenderersFactory` in `PlayerEngine`:
+
+- normal playback: `EXTENSION_RENDERER_MODE_ON` (platform MediaCodec stays first;
+  FFmpeg extension renderers fill in when a format exceeds platform capability)
+- on a runtime `UnsupportedCodec` error the player retries once with
+  `EXTENSION_RENDERER_MODE_PREFER` (FFmpeg video first)
+
+Result for `TG-电影-4k` ALL grid, last row, second item `1:37:37` (fileId 1873,
+2,594,471,216 B, HEVC Main10 1720x720 30fps 10-bit): before this it failed with
+`NO_EXCEEDS_CAPABILITIES` on `c2.android.hevc.decoder`; after adding NextLib the
+log shows `Loaded FfmpegVideoRenderer` and it plays: first frame 3.3s, controller
+`0:12 / 1:37:36`, frames differ, no playback error. (The ON-mode selection chose
+FFmpeg directly, so the PREFER retry path was not needed for this file.)
+
+The new current e2e default `2:06:27` (3,412,772,797 B, 1920x1080) still uses
+`c2.android.hevc.decoder` (MediaCodec), first frame 27.3s with a 60s limit; e2e
+27/27 after the duration refresh. License is now GPL-3.0 with
+`THIRD_PARTY_NOTICES.md` listing NextLib and FFmpeg.
 
 The archived no-moov sample also exposed a cache-eviction bug: two fileIds pointed
 at the same local path; `enforceCacheQuota` evicted one while the other was still

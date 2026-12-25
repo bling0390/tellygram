@@ -181,8 +181,8 @@ def main() -> int:
     ap.add_argument("--package", default="app.tellygram.debug")
     ap.add_argument("--activity", default="tv.telegram.ui.MainActivity")
     ap.add_argument("--chat", default="TG-电影-4k")
-    ap.add_argument("--duration", default="1:36:18")
-    ap.add_argument("--max-first-frame-s", type=float, default=30.0)
+    ap.add_argument("--duration", default="2:06:27")
+    ap.add_argument("--max-first-frame-s", type=float, default=60.0)
     args = ap.parse_args()
 
     d = Device(args.serial, args.adb, args.package)

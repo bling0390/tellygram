@@ -84,7 +84,7 @@
     <string name="settings_about_row_version">版本</string>
     <string name="settings_about_row_license">开源许可</string>
     <string name="settings_about_row_check_updates">检查更新</string>
-    <string name="settings_about_license_value">MIT</string>
+    <string name="settings_about_license_value">GPL-3.0</string>
     <string name="settings_account_row_id">ID</string>
     <string name="settings_account_row_username">用户名</string>
     <string name="settings_account_row_phone">手机号</string>

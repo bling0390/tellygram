@@ -1,6 +1,6 @@
 # Tellygram — Telegram for Android TV
 
-[![Version](https://img.shields.io/github/v/tag/bling0390/tellygram?label=version&color=blue)](https://github.com/bling0390/tellygram/releases) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Version](https://img.shields.io/github/v/tag/bling0390/tellygram?label=version&color=blue)](https://github.com/bling0390/tellygram/releases) [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 An **unofficial, media-first Telegram client for Android TV**. Browse images and
 video from your channels, groups and private chats on the big screen — D-pad
@@ -126,4 +126,4 @@ and lives outside this repository.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Bundled third-party components (TDLib, AndroidX, Media3, zxing) keep their own licences.
+GPL-3.0 — see [LICENSE](LICENSE). Third-party component licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

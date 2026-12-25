@@ -102,7 +102,7 @@ class SettingsScreenTest {
         rule.onNodeWithText("Version").assertExists()
         rule.onNodeWithText("9.9.9-test").assertExists()
         rule.onNodeWithText("License").assertExists()
-        rule.onNodeWithText("MIT").assertExists()
+        rule.onNodeWithText("GPL-3.0").assertExists()
         rule.onNodeWithText("Check for updates").assertExists()
     }
 
