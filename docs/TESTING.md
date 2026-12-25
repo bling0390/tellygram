@@ -192,18 +192,33 @@ confirm button is now **Update** (was "Open download page").
   up to 8 minutes. On `done` it downloads the single-use URL and verifies
   `sha256`, size, package name, versionName/versionCode and signer before
   returning `Result.success(apk path)`.
+- Since **v1.3.6** the Running/Ready/Failed dialogs are gone. After Update,
+  WorkManager runs silently. The Settings → About → Check for updates row
+  shows the state: Running → `Preparing update in the background…`, Ready →
+  `Update downloaded — press OK to install` (press OK → system installer),
+  Failed → `Update failed — press OK to retry` (press OK →
+  `startUpdate(same target)`). With the row idle the old Check for updates
+  dialog is unchanged.
 - `MainViewModel` observes the WorkManager `WorkInfo` by id and maps it to
-  `UpdateUiState`: Running(stage) → progress dialog + Cancel; Ready → Install /
-  Later (system installer via `FileProvider`); Failed → message + OK. The work
-  id is persisted in SharedPreferences so a process restart resumes the state.
+  `UpdateUiState`. When Ready, `AppNavHost` calls `maybeAutoInstall()` only
+  while the lifecycle is RESUMED and the route is not `PLAYER` /
+  `PLAYER_AT` / `AUDIO_PLAYER`, so the system installer opens directly with no
+  in-app dialog. It tries once per downloaded version; after cancelling the
+  installer the Settings row is the manual entry. If completion happens while
+  the app is backgrounded or in the player, it stays Ready and the first
+  resume outside the player auto-opens the installer (a new app process tries
+  again). The work id is persisted in SharedPreferences so a process restart
+  resumes the state.
 - Manifest adds `REQUEST_INSTALL_PACKAGES` and a FileProvider over
-  `cacheDir/updates/`. On Android 8+ the first Install opens the system
-  "install unknown apps" permission screen; installation itself always needs
-  the user's confirm in the system installer.
+  `filesDir/updates/` (moved from cacheDir in v1.3.6 so a deferred APK
+  survives). On Android 8+ the first Install opens the system "install
+  unknown apps" permission screen; installation itself always needs the
+  user's confirm in the system installer.
 
-Unit tests cover the new dialogs (`SettingsScreenTest`: Update callback,
-Running/Cancel, Ready/Install, Failed/OK). `/ci/request` was validated live
-with the v1.3.1 universal job (280s, size 63,418,882, sha256 match).
+Unit tests cover the Check for updates dialog and the state row
+(`SettingsScreenTest`: Update callback, Preparing label, Ready → install,
+Failed → retry target). `/ci/request` was validated live with the v1.3.1
+universal job (280s, size 63,418,882, sha256 match).
 
 ### End-to-end (2026-12-25, emulator-5554, arm64, Android TV API 34)
 
@@ -237,3 +252,33 @@ one IP. Both need a retry later (or a new egress) — no app state is lost.
 Debug builds use package `app.tellygram.debug` so the verifier intentionally
 rejects a release `app.tellygram` APK; this flow targets distribution-signed
 release builds.
+
+### Silent background update E2E (v1.3.6 → 1.3.7 → 1.3.8)
+
+Both runs on the same emulator (v1.3.6 arm64 build: 41,972,209 B, sha256
+`2030b0e6…`, 10306; v1.3.7 target 10307; v1.3.8 target 10308),
+distribution-signed, QR login persisted through each update.
+
+- **Foreground, not in Settings** (v1.3.6 → 1.3.7): Check for updates →
+  Available → Update. Dialog closed; no `Updating Tellygram` modal; row showed
+  `Preparing update in the background…` (CI job `2Uy_u-bcOPqOTdT2alrdzP0u`).
+  Pressed Back to Chat. 245s later `Worker result SUCCESS`; the system
+  `PackageInstallerActivity` opened directly over Chat (no app Ready dialog).
+  Cancel → no immediate re-open (auto-install attempted once per version) →
+  Settings → About row showed `Update downloaded — press OK to install` →
+  OK → `Do you want to update this app?` → Update → `App installed.` →
+  `versionName=1.3.7, versionCode=10307` → OPEN → `AuthorizationStateReady`
+  → Check for updates → `You are on the latest version (1.3.7).`
+- **App in background at completion** (v1.3.7 → 1.3.8): Update → HOME; CI
+  job `fWHczYaTGXySRnnr5buA3LO3`. 392s later `Worker result SUCCESS` and
+  `mCurrentFocus` was still `com.google.android.tvlauncher` — no installer
+  was started from the background. `adb shell am start -n
+  app.tellygram/tv.telegram.ui.MainActivity` brought the task forward and the
+  system installer appeared immediately, then Update → installed 1.3.8
+  (10308) → OPEN → `AuthorizationStateReady` → Check for updates →
+  `You are on the latest version (1.3.8).`
+
+REQUEST_INSTALL_PACKAGES had been granted earlier with
+`adb shell appops set app.tellygram REQUEST_INSTALL_PACKAGES allow` and
+persisted across the package updates. Not separately exercised end-to-end:
+the Failed → retry row (unit-tested) and the player-route deferral.
