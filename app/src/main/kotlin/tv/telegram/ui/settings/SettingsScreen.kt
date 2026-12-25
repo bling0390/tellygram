@@ -2,6 +2,7 @@
 
 package tv.telegram.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -39,6 +40,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +85,7 @@ internal fun SettingsScreen(
     var checking by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf<UpdateDialog?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val selectedSectionFocus = remember { FocusRequester() }
     val paneEntryFocus = remember { FocusRequester() }
@@ -167,11 +170,25 @@ internal fun SettingsScreen(
                                 val result = runCatching { checkForUpdate(versionName) }
                                     .getOrElse { UpdateCheck.Failed(UpdateFailure.Network) }
                                 checking = false
-                                updateDialog = when (result) {
-                                    is UpdateCheck.UpToDate -> UpdateDialog.UpToDate
+                                when (result) {
+                                    is UpdateCheck.UpToDate -> {
+                                        updateDialog = null
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.settings_update_latest, versionName),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
                                     is UpdateCheck.Available ->
-                                        UpdateDialog.Available(result.version, result.notes)
-                                    is UpdateCheck.Failed -> UpdateDialog.Failed(result.kind)
+                                        updateDialog = UpdateDialog.Available(result.version, result.notes)
+                                    is UpdateCheck.Failed -> {
+                                        updateDialog = null
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(result.kind.messageRes()),
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
                                 }
                             }
                         }
@@ -263,53 +280,28 @@ internal fun SettingsScreen(
             )
         }
 
-        updateDialog?.let { dialog ->
-            when (dialog) {
-                is UpdateDialog.UpToDate -> ConfirmDialog(
-                    title = stringResource(R.string.settings_update_title),
-                    text = stringResource(R.string.settings_update_latest, versionName),
-                    onDismiss = { updateDialog = null },
-                    confirmLabel = stringResource(R.string.settings_update_ok),
-                    onConfirm = { updateDialog = null },
-                    tagPrefix = "settings-update",
-                )
-
-                is UpdateDialog.Failed -> ConfirmDialog(
-                    title = stringResource(R.string.settings_update_title),
-                    text = stringResource(dialog.kind.messageRes()),
-                    onDismiss = { updateDialog = null },
-                    confirmLabel = stringResource(R.string.settings_update_ok),
-                    onConfirm = { updateDialog = null },
-                    tagPrefix = "settings-update",
-                )
-
-                is UpdateDialog.Available -> {
-                    val noNotes = stringResource(R.string.settings_update_no_notes)
-                    ConfirmDialog(
-                        title = stringResource(R.string.settings_update_available, dialog.version),
-                        text = if (dialog.notes.isBlank()) noNotes else dialog.notes,
-                        scrollableBody = true,
-                        onDismiss = { updateDialog = null },
-                        confirmLabel = stringResource(R.string.settings_update_download),
-                        cancelLabel = stringResource(R.string.settings_update_later),
-                        onConfirm = {
-                            updateDialog = null
-                            onUpdate(dialog.version)
-                        },
-                        tagPrefix = "settings-update",
-                    )
-                }
-
-            }
+        (updateDialog as? UpdateDialog.Available)?.let { dialog ->
+            val noNotes = stringResource(R.string.settings_update_no_notes)
+            ConfirmDialog(
+                title = stringResource(R.string.settings_update_available, dialog.version),
+                text = if (dialog.notes.isBlank()) noNotes else dialog.notes,
+                scrollableBody = true,
+                onDismiss = { updateDialog = null },
+                confirmLabel = stringResource(R.string.settings_update_download),
+                cancelLabel = stringResource(R.string.settings_update_later),
+                onConfirm = {
+                    updateDialog = null
+                    onUpdate(dialog.version)
+                },
+                tagPrefix = "settings-update",
+            )
         }
 
     }
 }
 
 private sealed interface UpdateDialog {
-    data object UpToDate : UpdateDialog
     data class Available(val version: String, val notes: String) : UpdateDialog
-    data class Failed(val kind: UpdateFailure) : UpdateDialog
 }
 
 private fun UpdateFailure.messageRes(): Int = when (this) {

@@ -197,8 +197,10 @@ confirm button is now **Update** (was "Open download page").
   shows the state: Running → `Preparing update in the background…`, Ready →
   `Update downloaded — press OK to install` (press OK → system installer),
   Failed → `Update failed — press OK to retry` (press OK →
-  `startUpdate(same target)`). With the row idle the old Check for updates
-  dialog is unchanged.
+  `startUpdate(same target)`). With the row idle, Check for updates still
+  opens the Available dialog when a newer release exists; UpToDate and
+  Failed show a standard Toast (`LENGTH_SHORT` / `LENGTH_LONG`) and leave
+  focus on the Check for updates row (no dialog).
 - `MainViewModel` observes the WorkManager `WorkInfo` by id and maps it to
   `UpdateUiState`. When Ready, `AppNavHost` calls `maybeAutoInstall()` only
   while the lifecycle is RESUMED and the route is not `PLAYER` /
@@ -215,10 +217,22 @@ confirm button is now **Update** (was "Open download page").
   unknown apps" permission screen; installation itself always needs the
   user's confirm in the system installer.
 
-Unit tests cover the Check for updates dialog and the state row
-(`SettingsScreenTest`: Update callback, Preparing label, Ready → install,
-Failed → retry target). `/ci/request` was validated live with the v1.3.1
-universal job (280s, size 63,418,882, sha256 match).
+Version check: `fetchLatestRelease` sends a GET to the public, unauthenticated
+`https://api.github.com/repos/bling0390/tellygram/releases/latest` (not the
+tags endpoint) with `Accept: application/vnd.github+json` and
+`User-Agent: tellygram`, then compares `tag_name` numerically with the
+installed version. All app installs call this same public endpoint without a
+token. GitHub limits unauthenticated REST requests to 60/hour per egress IP;
+our E2E runs hit 403 (`x-ratelimit-remaining: 0`) on shared IPs and it
+surfaced as the Http failure Toast. `releases/latest` returns the latest
+published (non-draft, non-prerelease) Release, so a pushed tag without a
+GitHub Release is not seen.
+
+Unit tests cover the Available dialog, the UpToDate/Failed Toast and focus
+retention, and the state row (`SettingsScreenTest`: Update callback,
+Preparing label, Ready → install, Failed → retry target). `/ci/request` was
+validated live with the v1.3.1 universal job (280s, size 63,418,882, sha256
+match).
 
 ### End-to-end (2026-12-25, emulator-5554, arm64, Android TV API 34)
 

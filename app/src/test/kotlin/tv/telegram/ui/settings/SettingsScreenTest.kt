@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import tv.telegram.td.AuthState
 import tv.telegram.td.TdUser
 import tv.telegram.ui.Language
@@ -121,13 +122,38 @@ class SettingsScreenTest {
     fun `checking for updates reports the latest version`() {
         show()
         select("About")
+        ShadowToast.reset()
 
         rule.onNodeWithTag("settings-check-updates").requestFocus()
         rule.waitForIdle()
         rule.onNodeWithTag("settings-check-updates").performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
 
-        rule.onNodeWithText("You are on the latest version (9.9.9-test).").assertExists()
+        assertEquals(
+            "You are on the latest version (9.9.9-test).",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        rule.onNodeWithText("You are on the latest version (9.9.9-test).").assertDoesNotExist()
+        rule.onNodeWithTag("settings-check-updates").assertIsFocused()
+    }
+
+    @Test
+    fun `a failed check shows a toast and leaves focus on the row`() {
+        show(checkForUpdate = { UpdateCheck.Failed(UpdateFailure.Http) })
+        select("About")
+        ShadowToast.reset()
+
+        rule.onNodeWithTag("settings-check-updates").requestFocus()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings-check-updates").performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+
+        assertEquals(
+            "GitHub answered with an error. Try again later.",
+            ShadowToast.getTextOfLatestToast(),
+        )
+        rule.onNodeWithText("GitHub answered with an error. Try again later.").assertDoesNotExist()
+        rule.onNodeWithTag("settings-check-updates").assertIsFocused()
     }
 
     @Test
