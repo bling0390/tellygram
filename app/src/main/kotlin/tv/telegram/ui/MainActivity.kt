@@ -345,10 +345,16 @@ private fun AppNavHost(viewModel: MainViewModel, backController: BackController)
                 popExitTransition = { ExitTransition.None },
                     route = Routes.HOME_SETTINGS,
                 ) {
+                    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                     SettingsScreen(
                         state = viewModel,
                         contentEntryFocus = settingsContentFocus,
                         topBarFocus = settingTabFocus,
+                        updateState = updateState,
+                        onUpdate = viewModel::startUpdate,
+                        onCancelUpdate = viewModel::cancelUpdate,
+                        onDismissUpdate = viewModel::dismissUpdate,
+                        onInstallUpdate = viewModel::installUpdate,
                     )
                 }
             }

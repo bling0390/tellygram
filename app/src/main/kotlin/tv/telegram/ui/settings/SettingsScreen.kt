@@ -2,9 +2,6 @@
 
 package tv.telegram.ui.settings
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -45,7 +42,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 import tv.telegram.BuildConfig
 import tv.telegram.R
@@ -78,13 +74,16 @@ internal fun SettingsScreen(
     topBarFocus: FocusRequester? = null,
     modifier: Modifier = Modifier,
     checkForUpdate: suspend (String) -> UpdateCheck = ::fetchLatestRelease,
-    openDownloadPage: ((String) -> Unit)? = null,
+    updateState: UpdateUiState = UpdateUiState.Idle,
+    onUpdate: (String) -> Unit = {},
+    onCancelUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     var selected by remember { mutableStateOf(SettingsSection.Accounts) }
     var showLogOut by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
     var updateDialog by remember { mutableStateOf<UpdateDialog?>(null) }
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val selectedSectionFocus = remember { FocusRequester() }
@@ -275,17 +274,46 @@ internal fun SettingsScreen(
                         confirmLabel = stringResource(R.string.settings_update_download),
                         cancelLabel = stringResource(R.string.settings_update_later),
                         onConfirm = {
-                            if (openDownloadPage != null) {
-                                openDownloadPage(DownloadPageUrl)
-                            } else {
-                                openInBrowser(context, DownloadPageUrl)
-                            }
+                            updateDialog = null
+                            onUpdate(dialog.version)
                         },
                         tagPrefix = "settings-update",
                     )
                 }
 
             }
+        }
+
+        when (val update = updateState) {
+            is UpdateUiState.Running -> ConfirmDialog(
+                title = stringResource(R.string.settings_update_progress_title),
+                text = stringResource(update.stage.messageRes()),
+                onDismiss = {},
+                confirmLabel = stringResource(R.string.settings_update_progress_cancel),
+                onConfirm = onCancelUpdate,
+                tagPrefix = "settings-update-progress",
+            )
+
+            is UpdateUiState.Ready -> ConfirmDialog(
+                title = stringResource(R.string.settings_update_ready_title),
+                text = stringResource(R.string.settings_update_ready, update.version),
+                onDismiss = onDismissUpdate,
+                confirmLabel = stringResource(R.string.settings_update_install),
+                cancelLabel = stringResource(R.string.settings_update_later),
+                onConfirm = onInstallUpdate,
+                tagPrefix = "settings-update-ready",
+            )
+
+            is UpdateUiState.Failed -> ConfirmDialog(
+                title = stringResource(R.string.settings_update_failed_title),
+                text = update.message,
+                onDismiss = onDismissUpdate,
+                confirmLabel = stringResource(R.string.settings_update_ok),
+                onConfirm = onDismissUpdate,
+                tagPrefix = "settings-update-failed",
+            )
+
+            UpdateUiState.Idle -> Unit
         }
     }
 }
@@ -302,14 +330,11 @@ private fun UpdateFailure.messageRes(): Int = when (this) {
     UpdateFailure.Parse -> R.string.settings_update_failed_parse
 }
 
-private fun openInBrowser(context: Context, url: String) {
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }.onFailure {
-        android.util.Log.i("SettingsUpdate", "could not open $url: ${it.javaClass.simpleName}")
-    }
+private fun UpdateStage.messageRes(): Int = when (this) {
+    UpdateStage.Requesting -> R.string.settings_update_progress_requesting
+    UpdateStage.Building -> R.string.settings_update_progress_building
+    UpdateStage.Downloading -> R.string.settings_update_progress_downloading
+    UpdateStage.Verifying -> R.string.settings_update_progress_verifying
 }
 
 private enum class SettingsSection(val labelRes: Int, val icon: ImageVector) {

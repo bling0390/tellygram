@@ -238,6 +238,7 @@ dependencies {
     implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.nextlib.media3ext)
+    implementation(libs.androidx.work.runtime.ktx)
 
     implementation(libs.coil.compose)
 

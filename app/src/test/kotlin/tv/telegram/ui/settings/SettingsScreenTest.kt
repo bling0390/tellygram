@@ -69,14 +69,22 @@ class SettingsScreenTest {
     private fun show(
         versionName: String = "9.9.9-test",
         checkForUpdate: suspend (String) -> UpdateCheck = { UpdateCheck.UpToDate },
-        openDownloadPage: ((String) -> Unit)? = null,
+        updateState: UpdateUiState = UpdateUiState.Idle,
+        onUpdate: (String) -> Unit = {},
+        onCancelUpdate: () -> Unit = {},
+        onDismissUpdate: () -> Unit = {},
+        onInstallUpdate: () -> Unit = {},
     ) {
         rule.setContent {
             SettingsScreen(
                 state = state,
                 versionName = versionName,
                 checkForUpdate = checkForUpdate,
-                openDownloadPage = openDownloadPage,
+                updateState = updateState,
+                onUpdate = onUpdate,
+                onCancelUpdate = onCancelUpdate,
+                onDismissUpdate = onDismissUpdate,
+                onInstallUpdate = onInstallUpdate,
             )
         }
         rule.waitForIdle()
@@ -127,11 +135,11 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `a newer release shows its version and notes, and opens the download page`() {
-        var opened: String? = null
+    fun `a newer release shows its version and notes and asks to update`() {
+        var updateVersion: String? = null
         show(
             checkForUpdate = { UpdateCheck.Available("1.0.129", "• Fix stuff") },
-            openDownloadPage = { url -> opened = url },
+            onUpdate = { version -> updateVersion = version },
         )
         select("About")
 
@@ -142,15 +150,72 @@ class SettingsScreenTest {
 
         rule.onNodeWithText("Version 1.0.129 is available").assertExists()
         rule.onNodeWithText("• Fix stuff").assertExists()
+        rule.onNodeWithText("Update").assertExists()
 
         rule.onNodeWithTag("settings-update-confirm").requestFocus()
         rule.waitForIdle()
         rule.onNodeWithTag("settings-update-confirm").performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
 
-        assertEquals("https://tellygram.app/personal/", opened)
-        // The panel stays up on confirm: only Back or Cancel closes it (2026-10-18).
-        rule.onNodeWithText("Version 1.0.129 is available").assertExists()
+        assertEquals("1.0.129", updateVersion)
+        rule.onNodeWithText("Version 1.0.129 is available").assertDoesNotExist()
+    }
+
+    @Test
+    fun `an update in progress shows its stage and can be cancelled`() {
+        var cancelled = false
+        show(
+            updateState = UpdateUiState.Running(UpdateStage.Building),
+            onCancelUpdate = { cancelled = true },
+        )
+
+        rule.onNodeWithText("Updating Tellygram").assertExists()
+        rule.onNodeWithText("Building your APK on GitHub Actions…").assertExists()
+        rule.onNodeWithTag("settings-update-progress-confirm").requestFocus()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings-update-progress-confirm")
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun `a downloaded update offers install`() {
+        var installed = false
+        show(
+            updateState = UpdateUiState.Ready("2.0.0", "/tmp/update.apk", 123L),
+            onInstallUpdate = { installed = true },
+        )
+
+        rule.onNodeWithText("Update ready").assertExists()
+        rule.onNodeWithText("Version 2.0.0 has been downloaded. Install it now?").assertExists()
+        rule.onNodeWithTag("settings-update-ready-confirm").requestFocus()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings-update-ready-confirm")
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+
+        assertTrue(installed)
+    }
+
+    @Test
+    fun `a failed update shows its message and can be dismissed`() {
+        var dismissed = false
+        show(
+            updateState = UpdateUiState.Failed("The build failed on GitHub Actions. Try again later."),
+            onDismissUpdate = { dismissed = true },
+        )
+
+        rule.onNodeWithText("Update failed").assertExists()
+        rule.onNodeWithText("The build failed on GitHub Actions. Try again later.").assertExists()
+        rule.onNodeWithTag("settings-update-failed-confirm").requestFocus()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings-update-failed-confirm")
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+
+        assertTrue(dismissed)
     }
 
     @Test

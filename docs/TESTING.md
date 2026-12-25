@@ -180,3 +180,33 @@ and no error). Rapid 60×RIGHT seeks leave multiple pending reads: logs alternat
 `268MB↔67MB` windows (thrash) while the position still advanced 10:12→10:41 in
 ~40s. A follow-up could cancel stale DataSource reads instead of letting each
 re-point the shared window.
+
+## In-app update (2026-12-25)
+
+Settings → Check for updates keeps the existing "version available" dialog; its
+confirm button is now **Update** (was "Open download page").
+
+- `PersonalUpdateWorker` (WorkManager, network-constrained) POSTs
+  `https://tellygram.app/ci/request` with the APK's embedded `TG_API_ID` /
+  `TG_API_HASH` and the device ABI, then polls `/ci/job/<jobId>` every 5s for
+  up to 8 minutes. On `done` it downloads the single-use URL and verifies
+  `sha256`, size, package name, versionName/versionCode and signer before
+  returning `Result.success(apk path)`.
+- `MainViewModel` observes the WorkManager `WorkInfo` by id and maps it to
+  `UpdateUiState`: Running(stage) → progress dialog + Cancel; Ready → Install /
+  Later (system installer via `FileProvider`); Failed → message + OK. The work
+  id is persisted in SharedPreferences so a process restart resumes the state.
+- Manifest adds `REQUEST_INSTALL_PACKAGES` and a FileProvider over
+  `cacheDir/updates/`. On Android 8+ the first Install opens the system
+  "install unknown apps" permission screen; installation itself always needs
+  the user's confirm in the system installer.
+
+Unit tests cover the new dialogs (`SettingsScreenTest`: Update callback,
+Running/Cancel, Ready/Install, Failed/OK). `/ci/request` was validated live
+with the v1.3.1 universal job (280s, size 63,418,882, sha256 match).
+
+Not exercised yet: a complete button press → new release → GitHub Actions →
+download → system install on a device (there is no release newer than 1.3.1),
+and a non-network-failure retry. Debug builds use package `app.tellygram.debug`
+so the verifier intentionally rejects a release `app.tellygram` APK; this flow
+targets distribution-signed release builds.

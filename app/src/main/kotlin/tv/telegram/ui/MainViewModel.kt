@@ -3,10 +3,12 @@ package tv.telegram.ui
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
+import androidx.work.WorkManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +22,11 @@ import android.util.Log
 import tv.telegram.BuildConfig
 import tv.telegram.TgTvApp
 import tv.telegram.ui.home.HomeState
+import tv.telegram.ui.settings.PersonalUpdate
 import tv.telegram.ui.settings.SettingsState
+import tv.telegram.ui.settings.UpdateStage
+import tv.telegram.ui.settings.UpdateUiState
+import tv.telegram.ui.settings.updateUiState
 import tv.telegram.td.AuthState
 import tv.telegram.td.ChatItem
 import tv.telegram.td.FileDownloadState
@@ -185,6 +191,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
     private val _language = MutableStateFlow(Language.English)
     override val language: StateFlow<Language> = _language.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
+    internal val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+    private var updateObserver: Job? = null
+
+    private fun observeUpdateWork(id: java.util.UUID) {
+        updateObserver?.cancel()
+        updateObserver = viewModelScope.launch {
+            WorkManager.getInstance(getApplication())
+                .getWorkInfoByIdFlow(id)
+                .collect { info ->
+                    if (info == null) {
+                        PersonalUpdate.forgetWork(getApplication())
+                        _updateState.value = UpdateUiState.Idle
+                        updateObserver?.cancel()
+                        return@collect
+                    }
+                    val mapped = updateUiState(info, getApplication())
+                    if (mapped is UpdateUiState.Ready &&
+                        mapped.version == BuildConfig.VERSION_NAME
+                    ) {
+                        // The new version is already installed (process restarted after the updater).
+                        PersonalUpdate.forgetWork(getApplication())
+                        _updateState.value = UpdateUiState.Idle
+                        updateObserver?.cancel()
+                    } else if (mapped is UpdateUiState.Idle) {
+                        PersonalUpdate.forgetWork(getApplication())
+                        _updateState.value = UpdateUiState.Idle
+                    } else {
+                        _updateState.value = mapped
+                    }
+                }
+        }
+    }
+
+    fun startUpdate(targetVersion: String) {
+        val id = PersonalUpdate.start(getApplication(), targetVersion)
+        _updateState.value = UpdateUiState.Running(UpdateStage.Requesting)
+        observeUpdateWork(id)
+    }
+
+    fun cancelUpdate() {
+        PersonalUpdate.cancel(getApplication())
+    }
+
+    fun dismissUpdate() {
+        updateObserver?.cancel()
+        updateObserver = null
+        PersonalUpdate.forgetWork(getApplication())
+        _updateState.value = UpdateUiState.Idle
+    }
+
+    fun installUpdate() {
+        val ready = _updateState.value as? UpdateUiState.Ready ?: return
+        PersonalUpdate.install(getApplication(), ready.apkPath)
+    }
+
     private val _currentUser = MutableStateFlow<TdUser?>(null)
     override val currentUser: StateFlow<TdUser?> = _currentUser.asStateFlow()
 
@@ -276,6 +338,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
         _themeMode.value = theme
         _language.value = lang
         SettingsRepository.applyLocale(getApplication(), lang)
+        PersonalUpdate.knownWorkId(getApplication())?.let { observeUpdateWork(it) }
 
         viewModelScope.launch {
             auth.state.collect { st ->
