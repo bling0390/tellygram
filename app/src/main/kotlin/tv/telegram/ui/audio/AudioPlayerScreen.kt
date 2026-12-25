@@ -60,6 +60,8 @@ import tv.telegram.ui.focus.BackPriority
 import tv.telegram.ui.focus.BackRegistration
 import tv.telegram.ui.home.HomeSpec
 import tv.telegram.ui.home.formatDuration
+import tv.telegram.R
+import androidx.compose.ui.res.stringResource
 import tv.telegram.ui.player.buildAudioPlayer
 import tv.telegram.ui.player.hasNextIn
 import tv.telegram.ui.player.hasPreviousIn
@@ -267,7 +269,7 @@ fun AudioPlayerScreen(
 
             if (failure != null) {
                 TransportButton(
-                    label = "重试 · ${failure.reason}",
+                    label = stringResource(R.string.audio_retry_with_reason, failure.reason),
                     tag = "audio-retry",
                     onClick = { retryTick++ },
                 )

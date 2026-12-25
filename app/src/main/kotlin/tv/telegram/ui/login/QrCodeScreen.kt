@@ -123,7 +123,7 @@ private fun QrContent(
             if (qrBitmap != null) {
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "Telegram login QR code",
+                    contentDescription = stringResource(R.string.login_qr_content_description),
                     modifier = Modifier.size(360.dp),
                     contentScale = ContentScale.Fit,
                 )

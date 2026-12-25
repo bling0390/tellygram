@@ -93,6 +93,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tv.telegram.td.FileDownloadState
 import tv.telegram.td.MediaItem
+import tv.telegram.R
+import androidx.compose.ui.res.stringResource
 import tv.telegram.td.MediaType
 import tv.telegram.ui.focus.BackPriority
 import tv.telegram.ui.focus.BackRegistration
@@ -480,7 +482,7 @@ private fun ErrorPane(onRetry: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Try again",
+                text = stringResource(R.string.photo_try_again),
                 style = MaterialTheme.typography.titleSmall,
                 color = if (focused) HomeSpec.InverseOnSurface else HomeSpec.OnSurface,
             )
@@ -821,7 +823,7 @@ private fun CaptionSheet(text: String, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
-                text = "Caption",
+                text = stringResource(R.string.photo_caption),
                 style = MaterialTheme.typography.headlineSmall,
                 color = CaptionTitle,
             )

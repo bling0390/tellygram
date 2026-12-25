@@ -45,7 +45,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import tv.telegram.R
 
 enum class TopNavTab { Chat, Setting }
 
@@ -77,7 +79,7 @@ fun TopNavBar(
             avatar()
             Spacer(Modifier.width(20.dp))
             TopNavTabButton(
-                label = "Chat",
+                label = stringResource(R.string.topnav_chat),
                 icon = Icons.Outlined.Chat,
                 containerTag = "topnav-tab-Chat",
                 cancelLeft = true,
@@ -88,7 +90,7 @@ fun TopNavBar(
             )
             Spacer(Modifier.width(4.dp))
             TopNavTabButton(
-                label = "Setting",
+                label = stringResource(R.string.topnav_setting),
                 icon = Icons.Outlined.Settings,
                 containerTag = "topnav-tab-Setting",
                 onFocused = { onTabSelected(TopNavTab.Setting) },
@@ -126,7 +128,7 @@ fun TopNavBar(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
-                    contentDescription = "Search",
+                    contentDescription = stringResource(R.string.nav_search),
                     tint = navLabelColor(searchFocused),
                     modifier = Modifier
                         .size(22.dp)
@@ -220,7 +222,13 @@ private fun TopNavTabButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = navLabelColor(focused),
-                modifier = Modifier.testTag(if (focused) "topnav-focus-$label" else "topnav-blur-$label"),
+                modifier = Modifier.testTag(
+                    if (focused) {
+                        "topnav-focus-${containerTag.removePrefix("topnav-tab-")}"
+                    } else {
+                        "topnav-blur-${containerTag.removePrefix("topnav-tab-")}"
+                    },
+                ),
             )
         }
     }

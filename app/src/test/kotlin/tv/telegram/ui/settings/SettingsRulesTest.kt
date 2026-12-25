@@ -8,6 +8,8 @@ import tv.telegram.ui.toBcp47
 import org.junit.Assert.assertTrue
 import tv.telegram.ui.components.ConfirmDialogSpec
 import tv.telegram.ui.components.confirmDialogButtonColors
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 
 /** Row colour rules from the settings frames (3239:2418 / 3240:2375). */
 class SettingsRulesTest {
@@ -92,5 +94,38 @@ class SettingsRulesTest {
                 java.io.File("src/main/res/$folder").isDirectory,
             )
         }
+    }
+
+    private fun stringKeys(folder: String): Set<String> =
+        DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/$folder/strings.xml"))
+            .getElementsByTagName("*")
+            .let { nodes ->
+                (0 until nodes.length)
+                    .map { nodes.item(it) as org.w3c.dom.Element }
+                    .filter { it.tagName in setOf("string", "string-array", "plurals") }
+                    .map { it.getAttribute("name") }
+                    .toSet()
+            }
+
+    @Test
+    fun `all localized string files have the same keys`() {
+        val english = stringKeys("values")
+        for (folder in listOf("values-zh-rCN", "values-zh-rTW")) {
+            val localized = stringKeys(folder)
+            assertEquals("$folder is missing strings", emptySet<String>(), english - localized)
+            assertEquals("$folder has extra strings", emptySet<String>(), localized - english)
+        }
+    }
+
+    @Test
+    fun `the Android per-app locale list matches the language picker`() {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/res/xml/locales_config.xml"))
+            .getElementsByTagName("locale")
+        val tags = (0 until nodes.length)
+            .map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }
+            .toSet()
+        assertEquals(Language.entries.map { it.toBcp47() }.toSet(), tags)
     }
 }

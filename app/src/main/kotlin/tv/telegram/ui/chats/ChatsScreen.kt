@@ -322,7 +322,7 @@ private fun ChatSidebar(
             if (viewingArchive) {
                 item(key = "back-to-main") {
                     ArchiveEntry(
-                        label = "Back to Chats",
+                        label = stringResource(R.string.chats_back_to_chats),
                         icon = Icons.Default.NorthWest,
                         onClick = onShowMain,
                         fr = firstFocus,
@@ -332,7 +332,7 @@ private fun ChatSidebar(
             } else if (archiveCount > 0) {
                 item(key = "show-archive") {
                     ArchiveEntry(
-                        label = "Archived Chats ($archiveCount)",
+                        label = stringResource(R.string.chats_archived_count, archiveCount),
                         icon = Icons.Default.VisibilityOff,
                         onClick = onShowArchive,
                         fr = firstFocus,
@@ -424,7 +424,7 @@ private fun ChatListError(
         ) {
             Icon(
                 imageVector = Icons.Default.Warning,
-                contentDescription = "Error",
+                contentDescription = stringResource(R.string.common_error),
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(48.dp),
             )
@@ -436,7 +436,7 @@ private fun ChatListError(
                 ),
             ) {
                 Text(
-                    text = "Retry",
+                    text = stringResource(R.string.common_retry),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),

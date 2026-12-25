@@ -296,3 +296,45 @@ REQUEST_INSTALL_PACKAGES had been granted earlier with
 `adb shell appops set app.tellygram REQUEST_INSTALL_PACKAGES allow` and
 persisted across the package updates. Not separately exercised end-to-end:
 the Failed → retry row (unit-tested) and the player-route deferral.
+
+## Preferred Language / locale audit (2026-12-25)
+
+The picker lists exactly `Language.entries`: English, 简体中文, 繁體中文.
+`toBcp47()` maps them to `en`, `zh-CN`, `zh-TW`, and each has a matching resource
+folder (`values`, `values-zh-rCN`, `values-zh-rTW`). There is no "follow system"
+item — the app always applies one of these three.
+
+Found and fixed:
+
+- Both Chinese string files were missing **35 keys** versus `values`
+  (player buttons/error, Check for updates checking/available/failed text, all
+  update failure reasons, old progress/ready/dialog strings). After adding
+  them every locale has **154** `<string>` entries with zero missing and zero
+  extra keys.
+- `TopNavBar` had hard-coded `Chat` / `Setting` / `Search`, so they stayed
+  English after the switch. They now use string resources; the text focus
+  test tags still derive from the stable `topnav-tab-Chat` / `-Setting`
+  container tags, not from the localized label.
+- `values/strings.xml` had `player_aspect_original` = `原始比例` (Chinese) for
+  the English default; corrected to `Original`.
+- Remaining hard-coded UI text was moved to resources: ChatsScreen
+  back/archive/error/retry, PhotoPreviewScreen Try again/Caption, QrCodeScreen
+  QR contentDescription, AudioPlayerScreen retry label.
+- Android 13+ per-app language list was not declared. Added
+  `android:localeConfig="@xml/locales_config"` with `en`, `zh-CN`, `zh-TW`.
+- `SettingsRulesTest` now asserts full string-key parity for both Chinese
+  locales and that `locales_config.xml` matches `Language.entries`.
+
+E2E on **emulator-5554**, debug build `1.3.8-eb4e2d-dirty`, logged in. Each
+step checked both UI text and `adb shell cmd locale get-app-locales
+app.tellygram.debug`; every language was then force-stopped and cold-started:
+
+1. start `[en]` → Preferred Language → ✓ on English → pick 简体中文 →
+   `[zh-CN]`, top nav 聊天 / 设置, Settings 账户 / 关于 / 偏好语言 / 帮助与支持,
+   ✓ moves to 简体中文 → cold start stays `[zh-CN]` (Home: 聊天 / 设置 /
+   已归档会话).
+2. pick 繁體中文 → `[zh-TW]`, top nav 聊天 / 設定, Settings 帳戶 / 關於 /
+   偏好語言 / 幫助與支援, ✓ moves to 繁體中文 → cold start stays `[zh-TW]`
+   (Home: 已封存對話).
+3. pick English → `[en]`, UI returns to Chat / Setting / Accounts / About →
+   ✓ moves to English → cold start stays `[en]` (Home: Archived Chats).
