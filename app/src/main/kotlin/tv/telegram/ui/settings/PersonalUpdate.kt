@@ -347,29 +347,63 @@ internal class PersonalUpdateWorker(
         size: Long,
     ): String? {
         val verifyError = context.getString(R.string.settings_update_failed_verify)
-        if (size > 0 && apk.length() != size) return verifyError
-        if (sha256File(apk) != sha256.lowercase()) return verifyError
+        if (size > 0 && apk.length() != size) {
+            Log.w(TAG, "verify: size ${apk.length()} != $size")
+            return verifyError
+        }
+        if (sha256File(apk) != sha256.lowercase()) {
+            Log.w(TAG, "verify: sha256 mismatch")
+            return verifyError
+        }
 
         val pm = context.packageManager
-        @Suppress("DEPRECATION")
-        val archive = pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
-            ?: return verifyError
-        if (archive.packageName != context.packageName) return verifyError
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags) ?: run {
+            Log.w(TAG, "verify: cannot parse downloaded APK")
+            return verifyError
+        }
+        if (archive.packageName != context.packageName) {
+            Log.w(TAG, "verify: package ${archive.packageName} != ${context.packageName}")
+            return verifyError
+        }
         val archiveCode = PackageInfoCompat.getLongVersionCode(archive)
-        val current = pm.getPackageInfo(context.packageName, 0)
+        val current = pm.getPackageInfo(context.packageName, flags)
         val currentCode = PackageInfoCompat.getLongVersionCode(current)
-        if (archiveCode <= currentCode) return verifyError
-        if (versionCode > 0 && archiveCode != versionCode) return verifyError
-        if (!archive.versionName.isNullOrEmpty() && archive.versionName != version) return verifyError
+        if (archiveCode <= currentCode) {
+            Log.w(TAG, "verify: versionCode $archiveCode <= installed $currentCode")
+            return verifyError
+        }
+        if (versionCode > 0 && archiveCode != versionCode) {
+            Log.w(TAG, "verify: versionCode $archiveCode != job $versionCode")
+            return verifyError
+        }
+        if (!archive.versionName.isNullOrEmpty() && archive.versionName != version) {
+            Log.w(TAG, "verify: versionName ${archive.versionName} != job $version")
+            return verifyError
+        }
 
-        @Suppress("DEPRECATION")
-        val oldSigners = current.signatures?.map { sha256Bytes(it.toByteArray()) }?.toSet().orEmpty()
-        @Suppress("DEPRECATION")
-        val newSigners = archive.signatures?.map { sha256Bytes(it.toByteArray()) }?.toSet().orEmpty()
+        val oldSigners = signerDigests(current)
+        val newSigners = signerDigests(archive)
         if (oldSigners.isEmpty() || newSigners.isEmpty() || oldSigners != newSigners) {
+            Log.w(TAG, "verify: signer mismatch installed=$oldSigners downloaded=$newSigners")
             return verifyError
         }
         return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signerDigests(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        }
+        return signatures?.map { sha256Bytes(it.toByteArray()) }?.toSet().orEmpty()
     }
 
     private fun sha256File(file: File): String {
