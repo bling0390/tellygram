@@ -205,8 +205,35 @@ Unit tests cover the new dialogs (`SettingsScreenTest`: Update callback,
 Running/Cancel, Ready/Install, Failed/OK). `/ci/request` was validated live
 with the v1.3.1 universal job (280s, size 63,418,882, sha256 match).
 
-Not exercised yet: a complete button press → new release → GitHub Actions →
-download → system install on a device (there is no release newer than 1.3.1),
-and a non-network-failure retry. Debug builds use package `app.tellygram.debug`
-so the verifier intentionally rejects a release `app.tellygram` APK; this flow
-targets distribution-signed release builds.
+### End-to-end (2026-12-25, emulator-5554, arm64, Android TV API 34)
+
+Only the sony_API_34 emulator was attached (no physical TV). It ran the
+distribution-signed `app.tellygram` with the user's QR login (the QR was
+confirmed on the user's phone).
+
+- First attempt from **v1.3.2** with target **v1.3.3**: Check for updates
+  showed `Version 1.3.3 is available`; Update → `Building…` → CI job done →
+  worker `Result.failure` → `Update failed — The downloaded update failed
+  verification.` Root cause: `verifyUpdate` fetched the installed package with
+  flags `0`, so `PackageInfo.signatures` was null.
+- **v1.3.4** fixes that: signature checks use
+  `GET_SIGNING_CERTIFICATES` + `signingInfo.apkContentsSigners` on API 28+ and
+  `GET_SIGNATURES` on older releases, with a log line per failed check.
+- Final run from **v1.3.4** with target **v1.3.5**: `Version 1.3.5 is
+  available` → Update → `Building your APK on GitHub Actions…` (job
+  `YBkkfRRGktEuLlbJH8pmGuw-`) → 392s later `Worker result SUCCESS` and
+  `Update ready — Version 1.3.5 has been downloaded. Install it now?` →
+  Install (REQUEST_INSTALL_PACKAGES granted via `appops set … allow`) →
+  system dialog `Do you want to update this app?` → Update → `App installed.`
+  → `versionName=1.3.5, versionCode=10305` → OPEN → `AuthorizationStateReady`
+  → Check for updates → `You are on the latest version (1.3.5).`
+
+Also observed during the run: GitHub's anonymous releases API is limited to
+60 requests/hour per egress IP (`GitHub answered with an error` via
+`UpdateCheck.Failed(UpdateFailure.Http)`), and the relay's `/ci/request`
+returned `429 {"error":"daily build limit reached"}` after several builds from
+one IP. Both need a retry later (or a new egress) — no app state is lost.
+
+Debug builds use package `app.tellygram.debug` so the verifier intentionally
+rejects a release `app.tellygram` APK; this flow targets distribution-signed
+release builds.
