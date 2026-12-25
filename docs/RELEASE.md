@@ -66,31 +66,25 @@ android {
 
 ## Multi-ABI packaging
 
-`app/build.gradle.kts` config (to be added when we bootstrap):
+The TV build ships two ARM ABIs. A default `assembleRelease` (or
+`-Pabi=universal`) filters the APK to:
 
-```kotlin
-android {
-    defaultConfig {
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
-    }
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true
-        }
-    }
-}
+- `arm64-v8a` — modern TVs (Amlogic, MediaTek, Tegra, …)
+- `armeabi-v7a` — older 32-bit ARM TV boxes
+
+It produces `app-arm64-v8a-*.apk`, `app-armeabi-v7a-*.apk` and
+`app-universal-*.apk` (arm64 + armeabi only, ~60 MB). The universal APK no
+longer carries the x86 / x86_64 native libraries.
+
+An x86 / x86_64 build is still available as an explicit single-ABI build:
+
+```bash
+./gradlew :app:assembleRelease -Pabi=x86_64
+./gradlew :app:assembleRelease -Pabi=x86
 ```
 
-This produces 4 APKs per build:
-- `app-arm64-v8a-*.apk`    — modern TVs, smallest
-- `app-armeabi-v7a-*.apk`  — pre-2020 boxes
-- `app-x86_64-*.apk`       — 小米盒子、当贝盒子、Shield 等
-- `app-universal-*.apk`    — works on all, biggest
+Those produce `app-x86_64-*.apk` / `app-x86-*.apk` containing only that ABI
+(mainly emulators and rare Intel Android devices).
 
 ## Build + sign + bundle
 

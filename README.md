@@ -24,8 +24,8 @@ Build your own signed APK with your own Telegram API credentials:
 1. Create an `api_id` / `api_hash` for your account (Telegram's *API development
    tools* page).
 2. Open **<https://tellygram.app/personal/>** and paste them.
-3. Pick an ABI: `arm64-v8a` (~20 MB) suits most TVs, `universal` (~70 MB) if you
-   are unsure.
+3. Pick an ABI: `arm64-v8a` suits most TVs, `universal` (arm64-v8a + armeabi-v7a)
+   if you are unsure.
 
 The build runs on GitHub Actions in a few minutes and returns a **single-use
 download link** (24 hours, downloads once). The APK is signed with this
@@ -66,8 +66,10 @@ cp local.properties.example local.properties
 bash scripts/dev-install.sh            # install on a connected TV, tail logcat
 ```
 
-`-Pabi=<abi>` builds exactly one artifact: `arm64-v8a`, `armeabi-v7a`, `x86_64`
-or `universal`. Signed release builds need a key first:
+`-Pabi=<abi>` builds exactly one artifact: `arm64-v8a`, `armeabi-v7a`, `x86`,
+`x86_64` or `universal`. The universal APK contains only `arm64-v8a` and
+`armeabi-v7a`; build `-Pabi=x86` or `-Pabi=x86_64` for those ABIs explicitly.
+Signed release builds need a key first:
 
 ```bash
 bash scripts/generate-keystore.sh      # creates keystore/tellygram-release.jks

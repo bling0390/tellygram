@@ -74,6 +74,9 @@ android {
         "debug versionCode $debugVersionCode is outside the Android versionCode range"
     }
 
+    val requestedAbi = providers.gradleProperty("abi").orNull?.trim().orEmpty()
+    val singleAbi = requestedAbi.isNotEmpty() && requestedAbi != "universal"
+
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -112,10 +115,17 @@ android {
         buildConfigField("String", "TG_API_HASH", "\"$tgApiHash\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
+
+        // TV universal builds carry only the ARM ABIs. x86 / x86_64 are still
+        // reachable through an explicit single-ABI build (-Pabi=x86_64).
+        if (!singleAbi) {
+            ndk {
+                abiFilters.add("arm64-v8a")
+                abiFilters.add("armeabi-v7a")
+            }
+        }
     }
 
-    val requestedAbi = providers.gradleProperty("abi").orNull?.trim().orEmpty()
-    val singleAbi = requestedAbi.isNotEmpty() && requestedAbi != "universal"
     splits {
         abi {
             isEnable        = requestedAbi != "universal"
@@ -124,7 +134,7 @@ android {
                 include(requestedAbi)
                 isUniversalApk = false
             } else {
-                include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                include("arm64-v8a", "armeabi-v7a")
                 isUniversalApk  = true
             }
         }

@@ -2,11 +2,11 @@
 # ──────────────────────────────────────────────────────────────────────
 # release-apks.sh — build + bundle signed release APKs
 #
-# Output: dist/
+# Output (default tv ABIs): dist/
 #   app-arm64-v8a-release.apk
 #   app-armeabi-v7a-release.apk
-#   app-x86_64-release.apk
-#   app-universal-release.apk
+#   app-universal-release.apk   (arm64-v8a + armeabi-v7a only)
+# Explicit single ABI: ./gradlew assembleRelease -Pabi=x86_64 (or x86)
 #
 # Prereqs:
 #   • keystore/tellygram-release.jks exists (run scripts/generate-keystore.sh)
