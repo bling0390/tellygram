@@ -191,6 +191,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
     private val _language = MutableStateFlow(Language.English)
     override val language: StateFlow<Language> = _language.asStateFlow()
 
+    private val _browseMode = MutableStateFlow(BrowseMode.Normal)
+    override val browseMode: StateFlow<BrowseMode> = _browseMode.asStateFlow()
+
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     internal val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
     private var updateObserver: Job? = null
@@ -269,6 +272,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
         SettingsRepository.applyLocale(getApplication(), lang)
     }
 
+    override fun setBrowseMode(mode: BrowseMode) {
+        _browseMode.value = mode
+        SettingsRepository.setBrowseMode(getApplication(), mode)
+    }
+
     override fun logOut() {
         signOutRequested = true
         auth.logOut()
@@ -336,6 +344,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app), HomeState, Settin
         val (theme, lang) = SettingsRepository.hydrate(getApplication())
         _themeMode.value = theme
         _language.value = lang
+        _browseMode.value = SettingsRepository.loadBrowseMode(getApplication())
         SettingsRepository.applyLocale(getApplication(), lang)
         PersonalUpdate.knownWorkId(getApplication())?.let { observeUpdateWork(it) }
 

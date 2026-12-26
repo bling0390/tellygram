@@ -9,10 +9,13 @@ enum class ThemeMode { Dark, Light, System }
 
 enum class Language { English, SimplifiedChinese, TraditionalChinese }
 
+enum class BrowseMode { Normal, Immersive }
+
 object SettingsRepository {
     private const val PREFS_NAME = "tvgram_settings"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_LANGUAGE = "language"
+    private const val KEY_BROWSE_MODE = "browse_mode"
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -32,6 +35,17 @@ object SettingsRepository {
 
     fun setLanguage(ctx: Context, lang: Language) {
         prefs(ctx).edit().putString(KEY_LANGUAGE, lang.name).apply()
+    }
+
+    fun loadBrowseMode(ctx: Context): BrowseMode =
+        runCatching {
+            BrowseMode.valueOf(
+                prefs(ctx).getString(KEY_BROWSE_MODE, BrowseMode.Normal.name)!!,
+            )
+        }.getOrDefault(BrowseMode.Normal)
+
+    fun setBrowseMode(ctx: Context, mode: BrowseMode) {
+        prefs(ctx).edit().putString(KEY_BROWSE_MODE, mode.name).apply()
     }
 
     fun applyLocale(ctx: Context, lang: Language) {

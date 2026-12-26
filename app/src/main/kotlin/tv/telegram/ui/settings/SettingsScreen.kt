@@ -49,6 +49,7 @@ import tv.telegram.BuildConfig
 import tv.telegram.R
 import tv.telegram.td.AuthState
 import tv.telegram.td.TdUser
+import tv.telegram.ui.BrowseMode
 import tv.telegram.ui.Language
 import tv.telegram.ui.focus.dpadNavigationSounds
 import tv.telegram.ui.home.HomeSpec
@@ -62,6 +63,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Translate
@@ -91,12 +93,14 @@ internal fun SettingsScreen(
     val paneEntryFocus = remember { FocusRequester() }
     val paneFirstFocus = remember { FocusRequester() }
     var lastLanguageFocus by remember { mutableStateOf<Language?>(null) }
+    var lastBrowsingModeFocus by remember { mutableStateOf<BrowseMode?>(null) }
 
     val paneEntryOrNull = if (selected == SettingsSection.HelpAndSupport) null else paneEntryFocus
 
     val authState by state.authState.collectAsStateWithLifecycle()
     val user by state.currentUser.collectAsStateWithLifecycle()
     val language by state.language.collectAsStateWithLifecycle()
+    val browseMode by state.browseMode.collectAsStateWithLifecycle()
 
     Box(modifier = modifier.fillMaxSize().background(HomeSpec.Background)) {
     Row(
@@ -237,6 +241,27 @@ internal fun SettingsScreen(
                     }
                 }
 
+                SettingsSection.PreferredBrowsingMode -> {
+                    PaneTitle(stringResource(R.string.settings_browsing_mode_title))
+                    BrowseMode.entries.forEachIndexed { index, option ->
+                        BrowsingModeRow(
+                            label = browseModeLabel(option),
+                            selected = option == browseMode,
+                            onSelect = { state.setBrowseMode(option) },
+                            leftRequester = selectedSectionFocus,
+                            firstRequester = if (index == 0) paneFirstFocus else null,
+                            entryRequester = if (option == (lastBrowsingModeFocus ?: BrowseMode.entries.first())) {
+                                paneEntryFocus
+                            } else {
+                                null
+                            },
+                            onFocus = { lastBrowsingModeFocus = option },
+                            cancelUp = index == 0,
+                            cancelDown = index == BrowseMode.entries.lastIndex,
+                        )
+                    }
+                }
+
                 SettingsSection.HelpAndSupport -> {
                     PaneTitle(stringResource(R.string.settings_help))
                     Row(
@@ -314,6 +339,7 @@ private enum class SettingsSection(val labelRes: Int, val icon: ImageVector) {
     Accounts(R.string.settings_account, Icons.Outlined.Person),
     About(R.string.settings_about, Icons.Outlined.Info),
     PreferredLanguage(R.string.settings_preferred_language, Icons.Outlined.Translate),
+    PreferredBrowsingMode(R.string.settings_preferred_browsing_mode, Icons.Outlined.GridView),
     HelpAndSupport(R.string.settings_help, Icons.Outlined.HelpOutline),
 }
 
@@ -545,6 +571,64 @@ private fun LanguageRow(
 }
 
 @Composable
+private fun BrowsingModeRow(
+    label: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    leftRequester: FocusRequester? = null,
+    entryRequester: FocusRequester? = null,
+    firstRequester: FocusRequester? = null,
+    cancelUp: Boolean = false,
+    cancelDown: Boolean = false,
+    onFocus: () -> Unit = {},
+) {
+    var focused by remember { mutableStateOf(false) }
+    val colors = actionableRowColors(focused)
+    Row(
+        modifier = Modifier
+            .testTag("settings-browse-mode-$label")
+            .background(colors.fill, RoundedCornerShape(HomeSpec.Corner))
+            .let { if (entryRequester != null) it.focusRequester(entryRequester) else it }
+            .let { if (firstRequester != null) it.focusRequester(firstRequester) else it }
+            .focusProperties {
+                if (leftRequester != null) left = leftRequester
+                up = if (cancelUp) FocusRequester.Cancel else FocusRequester.Default
+                down = if (cancelDown) FocusRequester.Cancel else FocusRequester.Default
+                right = FocusRequester.Cancel
+            }
+            .onFocusState { focused = it; if (it) onFocus() }
+            .focusable()
+            .onKeyEvent { event: KeyEvent ->
+                if (event.type == KeyEventType.KeyUp &&
+                    (event.key == Key.DirectionCenter || event.key == Key.Enter)
+                ) {
+                    onSelect()
+                    true
+                } else {
+                    false
+                }
+            }
+            .fillMaxSizeWidth()
+            .height(48.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, color = colors.text, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.weight(1f))
+        if (selected) {
+            Icon(
+                imageVector = Icons.Outlined.Done,
+                contentDescription = null,
+                tint = trailingIconColor(focused),
+                modifier = Modifier
+                    .size(24.dp)
+                    .testTag("settings-browse-mode-check-$label"),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PaneTitle(text: String) {
     Text(
         text = text,
@@ -581,6 +665,12 @@ private fun languageLabel(lang: Language): String = when (lang) {
     Language.English -> stringResource(R.string.settings_language_english)
     Language.SimplifiedChinese -> stringResource(R.string.settings_language_simplified_chinese)
     Language.TraditionalChinese -> stringResource(R.string.settings_language_traditional_chinese)
+}
+
+@Composable
+private fun browseModeLabel(mode: BrowseMode): String = when (mode) {
+    BrowseMode.Normal -> stringResource(R.string.settings_browse_mode_normal)
+    BrowseMode.Immersive -> stringResource(R.string.settings_browse_mode_immersive)
 }
 
 private fun Modifier.onFocusState(onChange: (Boolean) -> Unit): Modifier =

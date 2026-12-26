@@ -1,7 +1,8 @@
 # Testing — player, streaming and TV focus
 
-Last full run: 2026-12-25 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
-debug build `1.3.8-eb4e2d-dirty` — **35/35** checks (including TC-L1–L8).
+Last full run: 2026-12-27 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
+debug build `1.3.8-273c3a-dirty` — **57/57** checks (including TC-L1–L8 and
+TC-B1–B22).
 
 ## Automated UI regression
 
@@ -12,15 +13,18 @@ python3 scripts/e2e_player_regression.py --serial emulator-5554
 Requirements:
 
 - the debug build (`app.tellygram.debug`) is installed and logged in;
-- the default chat `TG-电影-4k` has a video whose duration label is `2:06:27`
-  (override with `--chat` / `--duration`; `--max-first-frame-s`, default 60s);
+- the default chat `TG-电影-4k` has video media (the script reads the focused
+  card's duration; `--duration` is `auto` by default, or pin a label), plus a
+  long-caption photo for the three-line clamp check;
+- the `Rose` channel contains photos and the archived `ZYjia资源家丨精品 vip群`
+  channel contains an album;
 - the app starts in English (the L block restores English before the player
   checks);
 - adb is on `PATH` (or `--adb` / `$ADB`); the script uses Python stdlib only.
 
 The script force-stops and starts the app, drives everything with D-pad keys
 (`adb shell input keyevent`) and reads UI state through `uiautomator dump`.
-It passes 35/35 checks:
+It passes 57/57 checks:
 
 | Group | Checks |
 |---|---|
@@ -33,6 +37,7 @@ It passes 35/35 checks:
 | F17–F19 | Info sheet opens with metadata; Back closes it and Info button regains focus |
 | F20–F21 | Back returns to the chat with the same cell focused; reopening resumes near the last position |
 | L1–L8 | Preferred Language: starts `[en]`; lists all three locales; switch 简体中文 → `[zh-CN]` and 繁體中文 → `[zh-TW]` are immediate; **every** switch survives a force-stop cold start via `cmd locale get-app-locales`; switch back to English before the player checks |
+| B1–B22 | Preferred Browsing Mode: Normal/Immersive options and force-stop persistence; Immersive hides filter chips and renders one 544×412dp card; Down/Up/Left/Right behavior; video metadata order; Rose photo metadata/no duration; 3-line caption clamp; archived ZYjia mosaic album (Center opens its Albums popup); switch back to Normal |
 
 Notes:
 
@@ -43,6 +48,10 @@ Notes:
   `h:mm:ss` (this was a real bug in the first version of the script).
 - The script leaves the app playing the test video. Run it with the app logged
   in; it never taps coordinates and does not need a touchscreen.
+- The 57/57 run above used the dynamic TG photo-scan path. The photo checks
+  were afterwards simplified to use the stable Rose channel (manually confirmed
+  `275×183 / JPEG / 6.5KiB`); the complete suite was not rerun after that edit
+  at the user's request.
 
 ## Manual network-condition tests
 
@@ -121,7 +130,8 @@ After the upgrade:
   showed `0:24 / 1:27:54` and the frames advanced. `video.fileSize` was never set
   (only audio had it) — now filled with `video.video.size`;
 - the same chat's duration labels changed after the TDLib data refresh
-  (`1:00:47` → `1:36:18` → `2:06:27`, …); the e2e default duration is now `2:06:27`.
+  (`1:00:47` → `1:36:18` → `2:06:27`, …); at that point the e2e used `2:06:27`
+  (today the script reads the focused card's duration automatically).
 
 ### FFmpeg video software fallback (2026-12-25)
 
@@ -140,7 +150,7 @@ log shows `Loaded FfmpegVideoRenderer` and it plays: first frame 3.3s, controlle
 `0:12 / 1:37:36`, frames differ, no playback error. (The ON-mode selection chose
 FFmpeg directly, so the PREFER retry path was not needed for this file.)
 
-The new current e2e default `2:06:27` (3,412,772,797 B, 1920x1080) still uses
+The e2e sample at that point, `2:06:27` (3,412,772,797 B, 1920x1080), still uses
 `c2.android.hevc.decoder` (MediaCodec), first frame 27.3s with a 60s limit; e2e
 27/27 after the duration refresh. License is now GPL-3.0 with
 `THIRD_PARTY_NOTICES.md` listing NextLib and FFmpeg.

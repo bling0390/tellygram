@@ -20,6 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +66,7 @@ import tv.telegram.td.ChatType
 import tv.telegram.td.MediaFilter
 import tv.telegram.td.MediaItem
 import tv.telegram.td.MediaType
+import tv.telegram.ui.BrowseMode
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.res.painterResource
@@ -270,6 +277,7 @@ internal fun HomeScreen(
         }
     }
     val media by state.mediaItems.collectAsStateWithLifecycle()
+    val browseMode by state.browseMode.collectAsStateWithLifecycle()
 
     LaunchedEffect(albumTargetId, media) {
         albumTarget = albumTargetId?.let { id -> media.firstOrNull { it.messageId == id } }
@@ -288,11 +296,22 @@ internal fun HomeScreen(
     val firstGridFocus = remember { FocusRequester() }
     val rememberedGridFocus = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
+    val immersiveItems = remember(media) { media.filter { it.isImmersiveBrowseItem() } }
+    val pagerState = rememberPagerState(pageCount = { immersiveItems.size })
     val scope = rememberCoroutineScope()
     var region by remember { mutableStateOf<HomeRegion?>(null) }
     var gridIndex by remember { mutableStateOf(0) }
     var rememberedGridIndex by remember { mutableStateOf(0) }
-    LaunchedEffect(openedChatId) { rememberedGridIndex = 0 }
+    LaunchedEffect(openedChatId) {
+        rememberedGridIndex = 0
+        gridIndex = 0
+    }
+    LaunchedEffect(browseMode) {
+        if (browseMode == BrowseMode.Immersive && filter != MediaFilter.All) {
+            filter = MediaFilter.All
+            state.setMediaFilter(MediaFilter.All)
+        }
+    }
     var returnFocusIndex by remember { mutableStateOf(-1) }
     val returnHint by state.playerReturnFocusMessageId.collectAsStateWithLifecycle()
 
@@ -311,6 +330,20 @@ internal fun HomeScreen(
     focus.gridEntry = gridContainerFocus
 
     fun jumpToGrid(index: Int) {
+        if (browseMode == BrowseMode.Immersive) {
+            if (immersiveItems.isEmpty()) return
+            scope.launch {
+                runCatching { pagerState.scrollToPage(index.coerceIn(0, immersiveItems.lastIndex)) }
+                repeat(8) {
+                    withFrameNanos { }
+                    if (runCatching { focus.gridContainer.requestFocus() }.isSuccess) {
+                        android.util.Log.i("HomeBack", "jumpToGrid($index): immersive ok")
+                        return@launch
+                    }
+                }
+            }
+            return
+        }
         val target = { if (index == 0) firstGridFocus else rememberedGridFocus }
         if (runCatching { target().requestFocus() }.isSuccess) {
             android.util.Log.i("HomeBack", "jumpToGrid($index): direct ok")
@@ -331,16 +364,38 @@ internal fun HomeScreen(
         }
     }
 
-    LaunchedEffect(returnHint, media.size) {
+    LaunchedEffect(returnHint, media.size, browseMode, immersiveItems.size) {
         val id = returnHint ?: return@LaunchedEffect
-        val index = gridIndexForMessage(media, id)
-        if (index < 0) {
-            android.util.Log.i("HomeBack", "return: hint=$id not in media(${media.size})")
-            return@LaunchedEffect
-        }
         if (albumTargetId != null) {
             android.util.Log.i("HomeBack", "return: album popup owns it (albumTarget=$albumTargetId)")
             state.consumePlayerReturnFocus()
+            return@LaunchedEffect
+        }
+        if (browseMode == BrowseMode.Immersive) {
+            val index = gridIndexForMessage(immersiveItems, id)
+            if (index < 0) {
+                android.util.Log.i("HomeBack", "return: hint=$id not in immersive media(${immersiveItems.size})")
+                return@LaunchedEffect
+            }
+            repeat(8) { attempt ->
+                if (attempt == 0) runCatching { pagerState.scrollToPage(index) }
+                withFrameNanos { }
+                val landed = runCatching { focus.gridContainer.requestFocus() }.isSuccess
+                android.util.Log.i("HomeBack", "return: immersive attempt=$attempt index=$index landed=$landed")
+                if (landed) {
+                    region = HomeRegion.Grid
+                    gridIndex = index
+                    rememberedGridIndex = index
+                    state.consumePlayerReturnFocus()
+                    return@LaunchedEffect
+                }
+            }
+            android.util.Log.w("HomeBack", "return: gave up on immersive index=$index")
+            return@LaunchedEffect
+        }
+        val index = gridIndexForMessage(media, id)
+        if (index < 0) {
+            android.util.Log.i("HomeBack", "return: hint=$id not in media(${media.size})")
             return@LaunchedEffect
         }
         returnFocusIndex = index
@@ -399,7 +454,8 @@ internal fun HomeScreen(
 
                     showingArchived = showingArchived,
         onToggleArchived = { showingArchived = !showingArchived },
-        canEnterGrid = selectedChatId != null && media.isNotEmpty(),
+        canEnterGrid = selectedChatId != null &&
+            (if (browseMode == BrowseMode.Immersive) immersiveItems.isNotEmpty() else media.isNotEmpty()),
                     chats = chats,
                     selectedChatId = selectedChatId,
                     state = state,
@@ -445,6 +501,9 @@ internal fun HomeScreen(
                         selectedChatId = chat.id
                         if (chat.id != openedChatId) {
                             pendingOpen?.cancel()
+                            if (browseMode == BrowseMode.Immersive) {
+                                scope.launch { runCatching { pagerState.scrollToPage(0) } }
+                            }
                             pendingOpen = scope.launch {
                                 delay(ChatOpenDebounceMs)
                                 filter = MediaFilter.All
@@ -458,48 +517,79 @@ internal fun HomeScreen(
                 Spacer(Modifier.width(HomeSpec.GutterBetweenColumns))
 
                 Column(modifier = Modifier.width(HomeSpec.GridWidth)) {
-                    if (selectedChatId != null) {
-                    MediaFilterRow(
-                        selected = filter,
-                        focus = focus,
-                        onRegion = { region = it },
-                        onSelect = { picked ->
-                            if (picked != filter) {
-                                filter = picked
-                                state.setMediaFilter(picked)
-                            }
-                        },
-                    )
+                    if (browseMode == BrowseMode.Immersive) {
+                        ImmersiveMediaPager(
+                            items = immersiveItems,
+                            state = state,
+                            focus = focus,
+                            pagerState = pagerState,
+                            onGridFocus = { index ->
+                                region = HomeRegion.Grid
+                                gridIndex = index
+                                rememberedGridIndex = index
+                            },
+                            onOpen = { item ->
+                                when (item.cellKind()) {
+                                    is MediaCellKind.Album -> if (item.albumMembers.isNotEmpty()) {
+                                        albumTarget = item
+                                        albumTargetId = item.messageId
+                                        albumMemberId = null
+                                    }
+                                    is MediaCellKind.Photo -> {
+                                        val index = media.indexOfFirst { it.messageId == item.messageId }
+                                        if (index >= 0) onOpenPhoto(index)
+                                    }
+                                    else -> {
+                                        val index = media.indexOfFirst { it.messageId == item.messageId }
+                                        if (index >= 0) onOpenPlayer(index)
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        if (selectedChatId != null) {
+                            MediaFilterRow(
+                                selected = filter,
+                                focus = focus,
+                                onRegion = { region = it },
+                                onSelect = { picked ->
+                                    if (picked != filter) {
+                                        filter = picked
+                                        state.setMediaFilter(picked)
+                                    }
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(HomeSpec.ChipsToGrid))
+                        MediaGrid(
+                            items = media,
+                            state = state,
+                            focus = focus,
+                            gridState = gridState,
+                            rememberedIndex = rememberedGridIndex,
+                            returnIndex = returnFocusIndex,
+                            onGridFocus = { index ->
+                                region = HomeRegion.Grid
+                                gridIndex = index
+                                rememberedGridIndex = index
+                            },
+                            onOpen = onOpenPlayer,
+                            onPreview = onOpenPhoto,
+                            onOpenAudio = onOpenAudio,
+                            onOpenAlbum = {
+                                albumTarget = it
+                                albumTargetId = it.messageId
+                                albumMemberId = null
+                            },
+                            onOpenText = { item ->
+                                scope.launch {
+                                    textSender = state.senderInfoFor(item)
+                                    textTarget = item
+                                }
+                            },
+                            onEnterGrid = { jumpToGrid(gridEntryIndex(rememberedGridIndex, media.size)) },
+                        )
                     }
-                    Spacer(Modifier.height(HomeSpec.ChipsToGrid))
-                    MediaGrid(
-                        items = media,
-                        state = state,
-                        focus = focus,
-                        gridState = gridState,
-                        rememberedIndex = rememberedGridIndex,
-                        returnIndex = returnFocusIndex,
-                        onGridFocus = { index ->
-                            region = HomeRegion.Grid
-                            gridIndex = index
-                            rememberedGridIndex = index
-                        },
-                        onOpen = onOpenPlayer,
-                        onPreview = onOpenPhoto,
-                        onOpenAudio = onOpenAudio,
-                        onOpenAlbum = {
-                            albumTarget = it
-                            albumTargetId = it.messageId
-                            albumMemberId = null
-                        },
-                        onOpenText = { item ->
-                            scope.launch {
-                                textSender = state.senderInfoFor(item)
-                                textTarget = item
-                            }
-                        },
-                        onEnterGrid = { jumpToGrid(gridEntryIndex(rememberedGridIndex, media.size)) },
-                    )
                 }
             }
         }
@@ -898,6 +988,100 @@ private fun FilterChip(
             style = MaterialTheme.typography.labelMedium,
             color = colors.text,
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ImmersiveMediaPager(
+    items: List<MediaItem>,
+    state: HomeState,
+    focus: HomeFocus,
+    pagerState: PagerState,
+    onGridFocus: (Int) -> Unit,
+    onOpen: (MediaItem) -> Unit,
+) {
+    val exhausted by state.mediaExhausted.collectAsStateWithLifecycle()
+    val loadingMore by state.mediaLoadingMore.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage, focused) {
+        if (focused) onGridFocus(pagerState.currentPage)
+    }
+    LaunchedEffect(pagerState.currentPage, items.size, loadingMore, exhausted) {
+        if (!loadingMore && !exhausted && items.isNotEmpty() &&
+            pagerState.currentPage >= items.lastIndex - 1
+        ) {
+            state.loadMoreMedia()
+        }
+    }
+
+    if (items.isEmpty()) return
+
+    fun step(delta: Int) {
+        val target = (pagerState.currentPage + delta).coerceIn(0, items.lastIndex)
+        if (target != pagerState.currentPage) {
+            scope.launch { pagerState.animateScrollToPage(target) }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(HomeSpec.GridWidth)
+            .height(HomeSpec.ListHeight)
+            .testTag("home-immersive-pager")
+            .semantics { stateDescription = "${pagerState.currentPage + 1} / ${items.size}" }
+            .focusRequester(focus.gridContainer)
+            .focusRequester(focus.firstGrid)
+            .focusProperties {
+                left = if (focus.selectedChatAttached) focus.selectedChat else FocusRequester.Cancel
+                right = FocusRequester.Cancel
+                up = FocusRequester.Cancel
+                down = FocusRequester.Cancel
+            }
+            .onFocusChanged { st -> focused = st.isFocused }
+            .focusable()
+            .onKeyEvent { event ->
+                when {
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp -> {
+                        step(-1)
+                        true
+                    }
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown -> {
+                        step(1)
+                        true
+                    }
+                    event.type == KeyEventType.KeyDown &&
+                        (event.key == Key.DirectionCenter || event.key == Key.Enter) -> true
+                    event.type == KeyEventType.KeyUp &&
+                        (event.key == Key.DirectionCenter || event.key == Key.Enter) -> {
+                        items.getOrNull(pagerState.currentPage)?.let(onOpen)
+                        true
+                    }
+                    event.type == KeyEventType.KeyUp && (
+                        event.key == Key.DirectionUp ||
+                            event.key == Key.DirectionDown ||
+                            event.key == Key.DirectionRight
+                        ) -> true
+                    else -> false
+                }
+            },
+    ) {
+        VerticalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = false,
+            beyondViewportPageCount = 1,
+        ) { page ->
+            val item = items.getOrNull(page) ?: return@VerticalPager
+            ImmersiveMediaPage(
+                item = item,
+                state = state,
+                focused = focused,
+                modifier = Modifier.testTag("home-immersive-page-${item.messageId}"),
+            )
+        }
     }
 }
 

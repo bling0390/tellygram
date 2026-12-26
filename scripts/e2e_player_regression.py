@@ -8,19 +8,24 @@ Preconditions:
 
 Run:
     python3 scripts/e2e_player_regression.py --serial emulator-5554
-    python3 scripts/e2e_player_regression.py --chat "TG-电影-4k" --duration 1:00:47
+    python3 scripts/e2e_player_regression.py --duration 2:06:27  # optional pin
 
-Content dependency: the default chat is expected to have a video card whose
-duration label is "1:00:47". The card does not have to be the 1.56GB one we
-used while developing, but the timing assertions below assume a video large
-enough that the tail-prefetch path is exercised. A different chat/video can
-be selected with --chat / --duration.
+Content dependency: the default chat is expected to have video media. The script
+reads the duration of whichever video cell is focused after entering the grid
+(`--duration auto` is the default; pass a label to pin one). The browsing-mode
+block expects the Rose channel to contain photos and the archived channel
+`ZYjia资源家丨精品 vip群` to contain an album; TG-电影-4k must also contain a
+long-caption photo for the three-line clamp check. The timing assertions assume
+a video large enough that the tail-prefetch path is exercised.
 
 The language block (TC-L1..L8) starts from the English home screen, cycles to
 Simplified Chinese, Traditional Chinese and back to English using the real
 Settings → Preferred Language UI and force-stop restarts, and is verified via
 `adb shell cmd locale get-app-locales`. It restores English before the player
-checks.
+checks. The browsing-mode block (TC-B1..B22) switches Settings → Preferred
+Browsing Mode between Normal and Immersive with force-stop persistence, checks
+the immersive 544x412 card, D-pad behavior and metadata, a Rose photo, the
+archived ZYjia album, then restores Normal before the player checks.
 """
 from __future__ import annotations
 
@@ -35,6 +40,9 @@ import time
 import xml.etree.ElementTree as ET
 
 TIME_RE = re.compile(r"^\d+(?::\d{2})+$")
+SIZE_RE = re.compile(r"^[\d.]+(?:GiB|MiB|KiB|B)$")
+RES_RE = re.compile(r"^\d+×\d+$")
+MIME_RE = re.compile(r"^[A-Z0-9][A-Z0-9+.-]*$")
 FRAME_MIN_BYTES = 200_000  # spinner screenshots are ~10-15 KB, video frames > 200 KB
 
 
@@ -185,6 +193,62 @@ def app_locale(d: "Device") -> str:
     return m.group(1) if m else ""
 
 
+def browse_mode_pref(d: "Device") -> str:
+    out = d.adb(
+        "shell", "run-as", d.package, "cat", "shared_prefs/tvgram_settings.xml",
+    )
+    m = re.search(r'<string name="browse_mode">([^<]+)</string>', out)
+    return m.group(1) if m else ""
+
+
+def focused_bounds(tree):
+    if tree is None:
+        return None
+    for node in tree.iter("node"):
+        if node.get("focused") == "true":
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds") or "")
+            if m:
+                return (int(m.group(3)) - int(m.group(1)), int(m.group(4)) - int(m.group(2)))
+    return None
+
+
+def node_bounds(node):
+    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds") or "")
+    if m is None:
+        return None
+    return (int(m.group(3)) - int(m.group(1)), int(m.group(4)) - int(m.group(2)))
+
+
+def video_meta_sequence(texts):
+    """Return the design-ordered suffix: duration / mime / size / resolution."""
+    for i in range(len(texts) - 6):
+        if (
+            TIME_RE.fullmatch(texts[i] or "")
+            and texts[i + 1] == "/"
+            and MIME_RE.fullmatch(texts[i + 2] or "")
+            and texts[i + 3] == "/"
+            and SIZE_RE.fullmatch(texts[i + 4] or "")
+            and texts[i + 5] == "/"
+            and RES_RE.fullmatch(texts[i + 6] or "")
+        ):
+            return texts[i:i + 7]
+    return None
+
+
+def photo_meta_sequence(texts):
+    """Return the design-ordered suffix: resolution / mime / size."""
+    for i in range(len(texts) - 4):
+        if (
+            RES_RE.fullmatch(texts[i] or "")
+            and texts[i + 1] == "/"
+            and texts[i + 2] == "JPEG"
+            and texts[i + 3] == "/"
+            and SIZE_RE.fullmatch(texts[i + 4] or "")
+        ):
+            return texts[i:i + 5]
+    return None
+
+
 def run_language_cases(d: "Device", res: Results, activity: str) -> None:
     """TC-L: picker in all three locales, immediate switch and persistence."""
 
@@ -274,6 +338,292 @@ def run_language_cases(d: "Device", res: Results, activity: str) -> None:
     )
 
 
+def run_browsing_mode_cases(d: "Device", res: Results, activity: str, chat: str) -> None:
+    """TC-B: Preferred Browsing Mode, immersive paging, photo/album variants, and restore."""
+
+    def restart_home():
+        d.adb("shell", "am", "force-stop", d.package)
+        d.adb("shell", "am", "start", "-n", f"{d.package}/{activity}")
+        return wait_until(
+            lambda: (lambda t: t if "Archived Chats" in d.texts(t) else None)(d.dump()),
+            timeout_s=20,
+        )
+
+    def open_pane() -> bool:
+        if d.focused(d.dump()) != "Chat":
+            return False
+        d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.3)
+        d.key("KEYCODE_DPAD_CENTER"); time.sleep(1.1)
+        for _ in range(20):
+            if d.focused(d.dump()) == "Preferred Browsing Mode":
+                break
+            d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+        if d.focused(d.dump()) != "Preferred Browsing Mode":
+            return False
+        d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.4)
+        return d.focused(d.dump()) in ("Normal", "Immersive")
+
+    def choose(target: str) -> bool:
+        for _ in range(3):
+            if d.focused(d.dump()) == target:
+                break
+            d.key("KEYCODE_DPAD_DOWN" if target == "Immersive" else "KEYCODE_DPAD_UP")
+            time.sleep(0.25)
+        if d.focused(d.dump()) != target:
+            return False
+        d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.45)
+        return poll_cond(lambda: browse_mode_pref(d) == target, 5)
+
+    def back_home() -> bool:
+        d.key("KEYCODE_BACK"); time.sleep(0.8)
+        return wait_until(
+            lambda: (lambda t: t if "Archived Chats" in d.texts(t) else None)(d.dump()),
+            timeout_s=6,
+        ) is not None
+
+    def enter_chat() -> object:
+        for _ in range(20):
+            if chat in d.focused(d.dump()):
+                break
+            d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+        if chat not in d.focused(d.dump()):
+            return None
+        time.sleep(2.5)
+        d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.9)
+        return d.dump()
+
+    def enter_archived_album() -> object:
+        # A fresh home puts focus on the Chat tab; Down is Archived Chats.
+        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+        if "Archived Chats" not in d.focused(d.dump()):
+            return None
+        d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.7)
+        for _ in range(40):
+            if "ZYjia" in d.focused(d.dump()):
+                break
+            d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+        if "ZYjia" not in d.focused(d.dump()):
+            return None
+        time.sleep(2.5)
+        d.key("KEYCODE_DPAD_RIGHT"); time.sleep(1.0)
+        return d.dump()
+
+    # ── settings: Normal baseline, then Immersive + force-stop persistence ──
+    if not open_pane():
+        res.check("TC-B1 Preferred Browsing Mode pane opens", False)
+        return
+    tx = d.texts(d.dump())
+    res.check(
+        "TC-B1 Preferred Browsing Mode lists Browsing Mode, Normal and Immersive",
+        all(x in tx for x in ("Preferred Browsing Mode", "Browsing Mode", "Normal", "Immersive")),
+    )
+    saved_normal = choose("Normal")
+    res.check("TC-B2 choosing Normal is saved", saved_normal, browse_mode_pref(d))
+
+    if not back_home():
+        res.check("TC-B3 Normal mode still shows filter chips and the media grid", False, "home not reached")
+        return
+    t = enter_chat()
+    tx = d.texts(t) if t is not None else []
+    res.check(
+        "TC-B3 Normal mode still shows filter chips and the media grid",
+        t is not None
+        and all(x in tx for x in ("ALL", "Video", "Audio", "Image", "Text"))
+        and len(d.times(t)) > 1,
+        f"times={len(d.times(t))}",
+    )
+
+    if restart_home() is None or not open_pane():
+        res.check("TC-B4 choosing Immersive is saved", False, "settings not reached")
+        return
+    saved_immersive = choose("Immersive")
+    res.check("TC-B4 choosing Immersive is saved", saved_immersive, browse_mode_pref(d))
+
+    home = restart_home()
+    res.check(
+        "TC-B5 Immersive survives force-stop",
+        home is not None and browse_mode_pref(d) == "Immersive",
+        browse_mode_pref(d),
+    )
+    if home is None:
+        return
+
+    t = enter_chat()
+    # The channel is live: accept whichever video is on top right now rather than
+    # assuming a fixed sample title/duration from an earlier run.
+    for _ in range(12):
+        tx = d.texts(t) if t is not None else []
+        if t is not None and video_meta_sequence(tx) is not None:
+            break
+        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.8)
+        t = d.dump()
+    tx = d.texts(t) if t is not None else []
+    focused = d.focused(t) if t is not None else ""
+    meta_seq = video_meta_sequence(tx)
+    times_on_screen = d.times(t) if t is not None else []
+    res.check(
+        "TC-B6 Immersive hides the filter chips",
+        t is not None and not any(x in ("ALL", "Video", "Audio", "Image", "Text") for x in tx),
+    )
+    res.check(
+        "TC-B7 immersive card is the 544x412dp surface (1088x824 px)",
+        focused_bounds(t) == (1088, 824),
+        str(focused_bounds(t)),
+    )
+    res.check(
+        "TC-B8 video metadata is duration / mime / size / resolution",
+        meta_seq is not None,
+        f"sequence={meta_seq}",
+    )
+    joined = " ".join(tx)
+    res.check(
+        "TC-B9 Immersive removes the VIDEO badge, page counter and view-full",
+        "VIDEO" not in tx
+        and not re.search(r"(?m)^\s*\d+\s*/\s*\d+\s*$", joined)
+        and "view full" not in joined.lower(),
+    )
+    res.check(
+        "TC-B10 one video message is rendered per screen",
+        len(times_on_screen) == 1 and meta_seq is not None,
+        f"times={times_on_screen}",
+    )
+
+    before_time = times_on_screen[0] if times_on_screen else ""
+    before = focused
+    d.key("KEYCODE_DPAD_DOWN"); time.sleep(1.0)
+    down_tree = d.dump()
+    after_down = d.focused(down_tree)
+    res.check(
+        "TC-B11 Down renders the next message",
+        after_down != before,
+        after_down[:70],
+    )
+    d.key("KEYCODE_DPAD_UP"); time.sleep(1.0)
+    res.check(
+        "TC-B12 Up returns to the previous message",
+        d.focused(d.dump()) == before,
+    )
+    d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.5)
+    res.check(
+        "TC-B13 Right does not move focus in Immersive",
+        d.focused(d.dump()) == before,
+    )
+    d.key("KEYCODE_DPAD_LEFT"); time.sleep(0.6)
+    left_tree = d.dump()
+    res.check(
+        "TC-B14 Left returns to the channel and the unfocused card still renders",
+        chat in d.focused(left_tree)
+        and bool(before_time)
+        and any(before_time in x for x in d.texts(left_tree)),
+        d.focused(left_tree),
+    )
+
+    # ── Rose: a stable photo channel for the image variant ──
+    if restart_home() is None:
+        res.check("TC-B15 Rose channel shows a photo with resolution / mime / size", False, "home not reached")
+        return
+    for _ in range(30):
+        if "Rose" in d.focused(d.dump()):
+            break
+        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
+    rose_selected = "Rose" in d.focused(d.dump())
+    time.sleep(2.5)
+    d.key("KEYCODE_DPAD_RIGHT"); time.sleep(1.0)
+    t = d.dump()
+    tx = d.texts(t)
+    photo_seq = photo_meta_sequence(tx)
+    res.check(
+        "TC-B15 Rose channel shows a photo with resolution / mime / size",
+        rose_selected and photo_seq is not None,
+        f"sequence={photo_seq}",
+    )
+    res.check("TC-B16 Rose photo page has no duration", not d.times(t), str(d.times(t)))
+
+    # Rose photos have no captions. Return to TG for its long-caption photo to
+    # verify the three-line clamp (visually confirmed: it ends in an ellipsis).
+    if restart_home() is None:
+        res.check("TC-B17 photo caption stays within three lines (1024x<=120 px)", False, "home not reached")
+        return
+    t = enter_chat()
+    caption_size = None
+    for _ in range(60):
+        cand = d.dump()
+        ctx = d.texts(cand)
+        if photo_meta_sequence(ctx) is not None and not d.times(cand):
+            caption_nodes = [
+                n for n in cand.iter("node")
+                if (n.get("text") or "").strip()
+                and node_bounds(n) is not None
+                and node_bounds(n)[0] >= 1024
+            ]
+            if caption_nodes:
+                caption_node = max(caption_nodes, key=lambda n: len(n.get("text") or ""))
+                caption_size = node_bounds(caption_node)
+                break
+        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.8)
+    res.check(
+        "TC-B17 photo caption stays within three lines (1024x<=120 px)",
+        caption_size is not None
+        and caption_size[0] == 1024
+        and 0 < caption_size[1] <= 120,
+        str(caption_size),
+    )
+
+    # ── archived ZYjia channel: locate its full-surface mosaic album ──
+    if restart_home() is None:
+        res.check("TC-B18 archived ZYjia album fills the immersive surface without caption/meta", False, "home not reached")
+        return
+    t = enter_archived_album()
+    for _ in range(12):
+        if (
+            t is not None
+            and d.focused(t) == ""
+            and not d.times(t)
+            and focused_bounds(t) == (1088, 824)
+        ):
+            break
+        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.8)
+        t = d.dump()
+    tx = d.texts(t) if t is not None else []
+    res.check(
+        "TC-B18 archived ZYjia album fills the immersive surface without caption/meta",
+        t is not None
+        and d.focused(t) == ""
+        and not d.times(t)
+        and "JPEG" not in tx
+        and "MP4" not in tx
+        and focused_bounds(t) == (1088, 824),
+        f"focus={d.focused(t)!r} bounds={focused_bounds(t)}",
+    )
+    d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.9)
+    res.check(
+        "TC-B19 Center on the album opens its Albums popup",
+        "Albums" in d.texts(d.dump()),
+    )
+    d.key("KEYCODE_BACK"); time.sleep(0.6)
+
+    # ── switch back to Normal and leave the suite in its standard state ──
+    if restart_home() is None or not open_pane():
+        res.check("TC-B20 switching back to Normal is saved", False, "settings not reached")
+        return
+    back_normal = choose("Normal")
+    res.check("TC-B20 switching back to Normal is saved", back_normal, browse_mode_pref(d))
+    if not back_home():
+        res.check("TC-B21 Normal filter chips return after switching back", False, "home not reached")
+        return
+    t = enter_chat()
+    tx = d.texts(t) if t is not None else []
+    res.check(
+        "TC-B21 Normal filter chips return after switching back",
+        t is not None and "ALL" in tx and len(d.times(t)) > 1,
+    )
+    res.check(
+        "TC-B22 Normal survives force-stop",
+        restart_home() is not None and browse_mode_pref(d) == "Normal",
+        browse_mode_pref(d),
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL", "emulator-5554"))
@@ -282,7 +632,7 @@ def main() -> int:
     ap.add_argument("--package", default="app.tellygram.debug")
     ap.add_argument("--activity", default="tv.telegram.ui.MainActivity")
     ap.add_argument("--chat", default="TG-电影-4k")
-    ap.add_argument("--duration", default="2:06:27")
+    ap.add_argument("--duration", default="auto")
     ap.add_argument("--max-first-frame-s", type=float, default=60.0)
     args = ap.parse_args()
 
@@ -305,6 +655,9 @@ def main() -> int:
     # ── 1b. Preferred Language: all three locales + cold-start persistence ──
     run_language_cases(d, res, args.activity)
 
+    # ── 1c. Preferred Browsing Mode and the immersive/album page variants ──
+    run_browsing_mode_cases(d, res, args.activity, args.chat)
+
     # ── 2. select chat, select the video cell ───────────────────────────
     for _ in range(20):
         f = d.focused(d.dump())
@@ -316,7 +669,15 @@ def main() -> int:
     time.sleep(2.5)  # chat-open debounce + media load
     d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.7)
     d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.5)
-    res.check("TC-C3 video cell focused", args.duration in d.focused(d.dump()))
+    focused_cell = d.focused(d.dump())
+    if args.duration == "auto":
+        m = re.search(r"\b\d+(?::\d{2})+\b", focused_cell)
+        duration = m.group(0) if m else ""
+        focused_ok = bool(duration)
+    else:
+        duration = args.duration
+        focused_ok = duration in focused_cell
+    res.check("TC-C3 video cell focused", focused_ok, focused_cell)
 
     # ── 3. tail prefetch: first frame timing, no playback error ─────────
     d.adb("logcat", "-c")
@@ -438,7 +799,7 @@ def main() -> int:
         d.key("KEYCODE_BACK"); time.sleep(0.5)
         d.key("KEYCODE_BACK"); time.sleep(1.2)
         res.check("TC-F20 back returns to chat with same cell focused",
-                  args.duration in d.focused(d.dump()))
+                  duration in d.focused(d.dump()))
         d.key("KEYCODE_DPAD_CENTER"); time.sleep(3.5)
         d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.6)
         reopen = d.times(d.dump())

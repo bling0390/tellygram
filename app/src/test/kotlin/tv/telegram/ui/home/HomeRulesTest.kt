@@ -276,6 +276,52 @@ class HomeRulesTest {
         assertNull(entryChatId(null, emptyList()))
     }
 
+    @Test
+    fun `immersive browsing keeps only photo video animation and album messages`() {
+        assertTrue(item(MediaType.Photo).isImmersiveBrowseItem())
+        assertTrue(item(MediaType.Video).isImmersiveBrowseItem())
+        assertTrue(item(MediaType.Animation).isImmersiveBrowseItem())
+        assertTrue(item(MediaType.Audio, albumSize = 2).isImmersiveBrowseItem())
+        assertFalse(item(MediaType.Audio).isImmersiveBrowseItem())
+        assertFalse(item(MediaType.Text).isImmersiveBrowseItem())
+        assertFalse(item(MediaType.Unknown).isImmersiveBrowseItem())
+    }
+
+    @Test
+    fun `photo immersive metadata is resolution then mime then size`() {
+        val photo = item(MediaType.Photo).copy(
+            width = 1920,
+            height = 1080,
+            mimeType = "image/jpeg",
+            fileSize = (1.8 * 1024 * 1024 * 1024).toLong(),
+        )
+
+        assertEquals(listOf("1920×1080", "JPEG", "1.8GiB"), photo.immersiveMetaParts())
+    }
+
+    @Test
+    fun `video immersive metadata is duration mime size then resolution`() {
+        val video = item(MediaType.Video).copy(
+            duration = 7199,
+            width = 1920,
+            height = 1080,
+            mimeType = "video/mp4",
+            fileSize = (1.8 * 1024 * 1024 * 1024).toLong(),
+        )
+
+        assertEquals(
+            listOf("1:59:59", "MP4", "1.8GiB", "1920×1080"),
+            video.immersiveMetaParts(),
+        )
+    }
+
+    @Test
+    fun `immersive metadata skips missing values`() {
+        assertEquals(listOf("1:00:00"), item(MediaType.Video).copy(duration = 3600).immersiveMetaParts())
+        assertEquals(emptyList<String>(), item(MediaType.Photo).immersiveMetaParts())
+        assertNull(formatFileSizeIec(0L))
+    }
+
     private fun chat(id: Long) = ChatItem(
         id = id,
         title = "chat $id",

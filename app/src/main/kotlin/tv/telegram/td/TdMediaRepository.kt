@@ -239,6 +239,8 @@ class TdMediaRepository(
                     minithumbnail = photo.minithumbnail?.data,
                     width = largest.width,
                     height = largest.height,
+                    fileSize = largest.photo.size,
+                    mimeType = "image/jpeg",
                     caption = c.caption.text,
                     date = message.date,
                     chatId = chatId,
@@ -273,6 +275,7 @@ class TdMediaRepository(
                     supportsStreaming = video.supportsStreaming,
                     duration = video.duration,
                     fileSize = video.video.size,
+                    mimeType = video.mimeType.takeIf { it.isNotBlank() },
                 )
             }
             is TdApi.MessageAnimation -> {
@@ -296,6 +299,7 @@ class TdMediaRepository(
                     },
                     senderIsChat = message.senderId is TdApi.MessageSenderChat,
                     duration = anim.duration,
+                    mimeType = anim.mimeType.takeIf { it.isNotBlank() },
                 )
             }
             is TdApi.MessageAudio -> audioMediaItem(

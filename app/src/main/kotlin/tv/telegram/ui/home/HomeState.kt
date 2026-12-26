@@ -6,6 +6,7 @@ import tv.telegram.td.FileDownloadState
 import tv.telegram.td.MediaFilter
 import tv.telegram.td.MediaItem
 import tv.telegram.td.SenderInfo
+import tv.telegram.ui.BrowseMode
 
 internal interface HomeState {
     val chatList: StateFlow<List<ChatItem>>
@@ -15,6 +16,7 @@ internal interface HomeState {
     val mediaLoadingMore: StateFlow<Boolean>
     val mediaExhausted: StateFlow<Boolean>
     val fileStates: StateFlow<Map<Int, FileDownloadState>>
+    val browseMode: StateFlow<BrowseMode>
 
     val playerReturnFocusMessageId: StateFlow<Long?>
 

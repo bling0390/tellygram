@@ -166,4 +166,8 @@
     <string name="photo_caption">说明文字</string>
     <string name="login_qr_content_description">Telegram 登录二维码</string>
     <string name="audio_retry_with_reason">重试 · %1$s</string>
+    <string name="settings_preferred_browsing_mode">偏好浏览模式</string>
+    <string name="settings_browsing_mode_title">浏览模式</string>
+    <string name="settings_browse_mode_normal">普通</string>
+    <string name="settings_browse_mode_immersive">沉浸</string>
 </resources>

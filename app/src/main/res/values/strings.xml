@@ -174,4 +174,8 @@
     <string name="photo_caption">Caption</string>
     <string name="login_qr_content_description">Telegram login QR code</string>
     <string name="audio_retry_with_reason">Try again · %1$s</string>
+    <string name="settings_preferred_browsing_mode">Preferred Browsing Mode</string>
+    <string name="settings_browsing_mode_title">Browsing Mode</string>
+    <string name="settings_browse_mode_normal">Normal</string>
+    <string name="settings_browse_mode_immersive">Immersive</string>
 </resources>

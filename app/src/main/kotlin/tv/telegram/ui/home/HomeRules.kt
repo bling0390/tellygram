@@ -6,6 +6,7 @@ import tv.telegram.td.MediaItem
 import tv.telegram.td.MediaType
 import androidx.compose.ui.unit.Dp
 import tv.telegram.ui.components.RowColors
+import java.util.Locale
 
 internal const val GridColumns = 3
 
@@ -42,6 +43,43 @@ internal fun MediaItem.cellKind(): MediaCellKind = when {
     type == MediaType.Text -> MediaCellKind.Text
     type == MediaType.Video || type == MediaType.Animation -> MediaCellKind.Video
     else -> MediaCellKind.Photo
+}
+
+internal fun MediaItem.isImmersiveBrowseItem(): Boolean =
+    albumSize > 1 || type == MediaType.Photo || type == MediaType.Video || type == MediaType.Animation
+
+internal fun MediaItem.immersiveMetaParts(): List<String> = when (cellKind()) {
+    is MediaCellKind.Video -> listOfNotNull(
+        duration.takeIf { it > 0 }?.let(::formatDuration),
+        mimeLabel(mimeType),
+        formatFileSizeIec(fileSize),
+        resolutionLabel(width, height),
+    )
+    is MediaCellKind.Photo -> listOfNotNull(
+        resolutionLabel(width, height),
+        mimeLabel(mimeType),
+        formatFileSizeIec(fileSize),
+    )
+    else -> emptyList()
+}
+
+private fun resolutionLabel(width: Int, height: Int): String? =
+    if (width > 0 && height > 0) "${width}×${height}" else null
+
+private fun mimeLabel(mimeType: String?): String? =
+    mimeType?.substringBefore(';')?.substringAfterLast('/')?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.uppercase(Locale.US)
+
+internal fun formatFileSizeIec(bytes: Long): String? {
+    if (bytes <= 0L) return null
+    val kib = 1024.0
+    return when {
+        bytes >= 1024L * 1024L * 1024L -> "%.1fGiB".format(Locale.US, bytes / (kib * kib * kib))
+        bytes >= 1024L * 1024L -> "%.1fMiB".format(Locale.US, bytes / (kib * kib))
+        bytes >= 1024L -> "%.1fKiB".format(Locale.US, bytes / kib)
+        else -> "$bytes B"
+    }
 }
 
 internal fun formatDuration(totalSeconds: Int): String {

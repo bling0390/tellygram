@@ -26,6 +26,7 @@ import org.robolectric.shadows.ShadowToast
 import tv.telegram.td.AuthState
 import tv.telegram.td.TdUser
 import tv.telegram.ui.Language
+import tv.telegram.ui.BrowseMode
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.focus.FocusRequester
@@ -47,6 +48,12 @@ private class FakeSettingsState(private val bio: String = "i love tellygram") : 
     var chosen: Language? = null
     override fun setLanguage(lang: Language) {
         chosen = lang
+    }
+
+    override val browseMode: StateFlow<BrowseMode> = MutableStateFlow(BrowseMode.Normal)
+    var chosenBrowseMode: BrowseMode? = null
+    override fun setBrowseMode(mode: BrowseMode) {
+        chosenBrowseMode = mode
     }
 
     override fun logOut() {
@@ -331,6 +338,24 @@ class SettingsScreenTest {
         rule.onNodeWithTag("settings-language-繁體中文").performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
         assertEquals(Language.TraditionalChinese, state.chosen)
+    }
+
+    @Test
+    fun `the browsing mode pane defaults to Normal and chooses Immersive`() {
+        show()
+        select("PreferredBrowsingMode")
+
+        rule.onNodeWithText("Browsing Mode").assertExists()
+        rule.onNodeWithText("Normal").assertExists()
+        rule.onNodeWithText("Immersive").assertExists()
+        rule.onNodeWithTag("settings-browse-mode-check-Normal", useUnmergedTree = true).assertExists()
+
+        rule.onNodeWithTag("settings-browse-mode-Immersive").requestFocus()
+        rule.waitForIdle()
+        rule.onNodeWithTag("settings-browse-mode-Immersive")
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+        assertEquals(BrowseMode.Immersive, state.chosenBrowseMode)
     }
 
     @Test
