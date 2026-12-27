@@ -296,7 +296,7 @@ internal fun HomeScreen(
     val firstGridFocus = remember { FocusRequester() }
     val rememberedGridFocus = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
-    val immersiveItems = remember(media) { media.filter { it.isImmersiveBrowseItem() } }
+    val immersiveItems = remember(media) { immersiveVideoItems(media) }
     val pagerState = rememberPagerState(pageCount = { immersiveItems.size })
     val scope = rememberCoroutineScope()
     var region by remember { mutableStateOf<HomeRegion?>(null) }
@@ -529,21 +529,8 @@ internal fun HomeScreen(
                                 rememberedGridIndex = index
                             },
                             onOpen = { item ->
-                                when (item.cellKind()) {
-                                    is MediaCellKind.Album -> if (item.albumMembers.isNotEmpty()) {
-                                        albumTarget = item
-                                        albumTargetId = item.messageId
-                                        albumMemberId = null
-                                    }
-                                    is MediaCellKind.Photo -> {
-                                        val index = media.indexOfFirst { it.messageId == item.messageId }
-                                        if (index >= 0) onOpenPhoto(index)
-                                    }
-                                    else -> {
-                                        val index = media.indexOfFirst { it.messageId == item.messageId }
-                                        if (index >= 0) onOpenPlayer(index)
-                                    }
-                                }
+                                state.openViewerByMessage(immersiveItems, item.messageId)
+                                onOpenMediaItem(item)
                             },
                         )
                     } else {

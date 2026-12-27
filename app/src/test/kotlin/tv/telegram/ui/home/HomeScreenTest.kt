@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -165,6 +167,7 @@ class HomeScreenTest {
         withTopBar: Boolean = true,
         onOpenPlayer: (Int) -> Unit = { },
         onOpenPhoto: (Int) -> Unit = { },
+        onOpenMediaItem: (MediaItem) -> Unit = { },
         // Override to drive the page with different data (e.g. a chat that has no media).
         withState: HomeState = state,
     ) {
@@ -185,6 +188,7 @@ class HomeScreenTest {
                         state = withState,
                         onOpenPlayer = onOpenPlayer,
                         onOpenPhoto = onOpenPhoto,
+                        onOpenMediaItem = onOpenMediaItem,
                         contentEntryFocus = contentEntry,
                         topBarFocus = if (withTopBar) topBar else null,
                     )
@@ -208,14 +212,27 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `immersive mode hides chips and only counts photo video album pages`() {
+    fun `immersive mode hides chips and renders only videos split out of albums`() {
+        val album = MediaItem(
+            messageId = 20,
+            type = MediaType.Photo,
+            fileId = 0,
+            albumSize = 4,
+            albumMembers = listOf(
+                MediaItem(messageId = 21, type = MediaType.Photo, fileId = 0, caption = "album caption"),
+                MediaItem(messageId = 22, type = MediaType.Video, fileId = 0, caption = "own caption"),
+                MediaItem(messageId = 23, type = MediaType.Animation, fileId = 0),
+                MediaItem(messageId = 24, type = MediaType.Video, fileId = 0),
+            ),
+        )
         val st = FakeHomeState(
             media = listOf(
                 MediaItem(messageId = 11, type = MediaType.Photo, fileId = 0, caption = "immersive photo"),
                 MediaItem(messageId = 12, type = MediaType.Audio, fileId = 0, title = "hidden audio"),
-                MediaItem(messageId = 13, type = MediaType.Video, fileId = 0, caption = "immersive video"),
-                MediaItem(messageId = 14, type = MediaType.Text, fileId = 0, caption = "hidden text"),
-                MediaItem(messageId = 15, type = MediaType.Photo, fileId = 0, albumSize = 2),
+                MediaItem(messageId = 13, type = MediaType.Video, fileId = 0, caption = "standalone video"),
+                MediaItem(messageId = 14, type = MediaType.Animation, fileId = 0, caption = "hidden animation"),
+                MediaItem(messageId = 15, type = MediaType.Text, fileId = 0, caption = "hidden text"),
+                album,
             ),
         )
         show(withState = st)
@@ -223,14 +240,30 @@ class HomeScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("home-chat-row-1").requestFocus()
         rule.waitForIdle()
+        rule.onNodeWithTag("home-chat-row-1").performKeyInput { pressKey(Key.DirectionRight) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-immersive-pager").assertIsFocused()
 
         rule.onNodeWithText("ALL").assertDoesNotExist()
         rule.onNodeWithTag("home-immersive-pager").assertExists()
-        rule.onNodeWithText("immersive photo").assertExists()
+        rule.onNodeWithText("standalone video").assertExists()
+        rule.onNodeWithText("immersive photo").assertDoesNotExist()
+        rule.onNodeWithText("hidden animation").assertDoesNotExist()
         rule.onNodeWithText("hidden audio").assertDoesNotExist()
         rule.onNodeWithText("hidden text").assertDoesNotExist()
         rule.onNodeWithTag("home-immersive-pager").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 / 3"),
+        )
+
+        rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        rule.onNodeWithTag("home-immersive-pager").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2 / 3"),
+        )
+        assertTrue(
+            rule.onAllNodesWithText("album caption").fetchSemanticsNodes().isNotEmpty(),
         )
 
         rule.runOnIdle { st.browseModeFlow.value = BrowseMode.Normal }
@@ -241,8 +274,13 @@ class HomeScreenTest {
 
     @Test
     fun `immersive pages move one at a time and Left returns to the chat`() {
-        show()
-        rule.runOnIdle { state.browseModeFlow.value = BrowseMode.Immersive }
+        val st = FakeHomeState(
+            media = listOf(21L, 22L, 23L).map {
+                MediaItem(messageId = it, type = MediaType.Video, fileId = 0)
+            },
+        )
+        show(withState = st)
+        rule.runOnIdle { st.browseModeFlow.value = BrowseMode.Immersive }
         rule.waitForIdle()
         rule.onNodeWithTag("home-chat-row-1").requestFocus()
         rule.waitForIdle()
@@ -256,29 +294,29 @@ class HomeScreenTest {
             )
         }
 
-        pageIs("1 / 5")
+        pageIs("1 / 3")
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionUp) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
-        pageIs("1 / 5")
+        pageIs("1 / 3")
 
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionDown) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
-        pageIs("2 / 5")
+        pageIs("2 / 3")
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionDown) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
-        pageIs("3 / 5")
+        pageIs("3 / 3")
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionUp) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
-        pageIs("2 / 5")
+        pageIs("2 / 3")
 
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionRight) }
         rule.waitForIdle()
         rule.onNodeWithTag("home-immersive-pager").assertIsFocused()
-        pageIs("2 / 5")
+        pageIs("2 / 3")
 
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionLeft) }
         rule.waitForIdle()
@@ -287,10 +325,32 @@ class HomeScreenTest {
 
     @Test
     fun `immersive Center opens the media on the current page`() {
+        val st = FakeHomeState(
+            media = listOf(
+                MediaItem(messageId = 30, type = MediaType.Video, fileId = 0),
+                MediaItem(
+                    messageId = 20,
+                    type = MediaType.Photo,
+                    fileId = 0,
+                    albumSize = 3,
+                    albumMembers = listOf(
+                        MediaItem(messageId = 21, type = MediaType.Video, fileId = 0),
+                        MediaItem(messageId = 22, type = MediaType.Video, fileId = 0),
+                        MediaItem(messageId = 23, type = MediaType.Photo, fileId = 0),
+                    ),
+                ),
+            ),
+        )
         var photo = -1
         var player = -1
-        show(onOpenPlayer = { player = it }, onOpenPhoto = { photo = it })
-        rule.runOnIdle { state.browseModeFlow.value = BrowseMode.Immersive }
+        val opened = mutableListOf<Long>()
+        show(
+            withState = st,
+            onOpenPlayer = { player = it },
+            onOpenPhoto = { photo = it },
+            onOpenMediaItem = { opened += it.messageId },
+        )
+        rule.runOnIdle { st.browseModeFlow.value = BrowseMode.Immersive }
         rule.waitForIdle()
         rule.onNodeWithTag("home-chat-row-1").requestFocus()
         rule.waitForIdle()
@@ -300,26 +360,34 @@ class HomeScreenTest {
         rule.waitForIdle()
         rule.onNodeWithTag("home-immersive-pager").assertIsFocused()
         rule.onNodeWithTag("home-immersive-pager").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 / 5"),
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 / 3"),
         )
+        rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionCenter) }
+        rule.waitForIdle()
+        assertEquals(listOf(30L), opened)
+        assertEquals(3 to 30L, st.viewerHandover)
+        assertEquals(-1, photo)
+        assertEquals(-1, player)
 
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionDown) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
         rule.waitForIdle()
         rule.onNodeWithTag("home-immersive-pager").assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2 / 5"),
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2 / 3"),
         )
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
-        assertEquals(1, photo)
+        assertEquals(listOf(30L, 21L), opened)
+        assertEquals(3 to 21L, st.viewerHandover)
 
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionDown) }
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(500)
         rule.onNodeWithTag("home-immersive-pager").performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
-        assertEquals(2, player)
+        assertEquals(listOf(30L, 21L, 22L), opened)
+        assertEquals(3 to 22L, st.viewerHandover)
     }
 
     // ── 媒体格的四向边界 ──────────────────────────────────────────────────────

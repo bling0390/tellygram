@@ -13,10 +13,11 @@ Run:
 Content dependency: the default chat is expected to have video media. The script
 reads the duration of whichever video cell is focused after entering the grid
 (`--duration auto` is the default; pass a label to pin one). The browsing-mode
-block expects the Rose channel to contain photos and the archived channel
-`ZYjia资源家丨精品 vip群` to contain an album; TG-电影-4k must also contain a
-long-caption photo for the three-line clamp check. The timing assertions assume
-a video large enough that the tail-prefetch path is exercised.
+block expects the Rose channel to be photo-only (it must have no Immersive
+page) and the archived channel `ZYjia资源家丨精品 vip群` to contain an album
+with multiple video members and a caption that is copied to every split video.
+The timing assertions assume a video large enough that the tail-prefetch path
+is exercised.
 
 The language block (TC-L1..L8) starts from the English home screen, cycles to
 Simplified Chinese, Traditional Chinese and back to English using the real
@@ -24,8 +25,9 @@ Settings → Preferred Language UI and force-stop restarts, and is verified via
 `adb shell cmd locale get-app-locales`. It restores English before the player
 checks. The browsing-mode block (TC-B1..B22) switches Settings → Preferred
 Browsing Mode between Normal and Immersive with force-stop persistence, checks
-the immersive 544x412 card, D-pad behavior and metadata, a Rose photo, the
-archived ZYjia album, then restores Normal before the player checks.
+the video-only immersive 544x412 card, D-pad behavior and metadata, the
+photo-only Rose exclusion, the archived ZYjia album split with its copied
+caption and player return, then restores Normal before the player checks.
 """
 from __future__ import annotations
 
@@ -212,13 +214,6 @@ def focused_bounds(tree):
     return None
 
 
-def node_bounds(node):
-    m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds") or "")
-    if m is None:
-        return None
-    return (int(m.group(3)) - int(m.group(1)), int(m.group(4)) - int(m.group(2)))
-
-
 def video_meta_sequence(texts):
     """Return the design-ordered suffix: duration / mime / size / resolution."""
     for i in range(len(texts) - 6):
@@ -233,21 +228,6 @@ def video_meta_sequence(texts):
         ):
             return texts[i:i + 7]
     return None
-
-
-def photo_meta_sequence(texts):
-    """Return the design-ordered suffix: resolution / mime / size."""
-    for i in range(len(texts) - 4):
-        if (
-            RES_RE.fullmatch(texts[i] or "")
-            and texts[i + 1] == "/"
-            and texts[i + 2] == "JPEG"
-            and texts[i + 3] == "/"
-            and SIZE_RE.fullmatch(texts[i + 4] or "")
-        ):
-            return texts[i:i + 5]
-    return None
-
 
 def run_language_cases(d: "Device", res: Results, activity: str) -> None:
     """TC-L: picker in all three locales, immediate switch and persistence."""
@@ -339,7 +319,7 @@ def run_language_cases(d: "Device", res: Results, activity: str) -> None:
 
 
 def run_browsing_mode_cases(d: "Device", res: Results, activity: str, chat: str) -> None:
-    """TC-B: Preferred Browsing Mode, immersive paging, photo/album variants, and restore."""
+    """TC-B: Preferred Browsing Mode, video-only immersive pages, album split, and restore."""
 
     def restart_home():
         d.adb("shell", "am", "force-stop", d.package)
@@ -518,9 +498,9 @@ def run_browsing_mode_cases(d: "Device", res: Results, activity: str, chat: str)
         d.focused(left_tree),
     )
 
-    # ── Rose: a stable photo channel for the image variant ──
+    # ── video-only feed: a photo-only channel has no Immersive page ──
     if restart_home() is None:
-        res.check("TC-B15 Rose channel shows a photo with resolution / mime / size", False, "home not reached")
+        res.check("TC-B15 photo-only Rose channel has no Immersive page", False, "home not reached")
         return
     for _ in range(30):
         if "Rose" in d.focused(d.dump()):
@@ -528,79 +508,72 @@ def run_browsing_mode_cases(d: "Device", res: Results, activity: str, chat: str)
         d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.3)
     rose_selected = "Rose" in d.focused(d.dump())
     time.sleep(2.5)
-    d.key("KEYCODE_DPAD_RIGHT"); time.sleep(1.0)
-    t = d.dump()
-    tx = d.texts(t)
-    photo_seq = photo_meta_sequence(tx)
+    d.key("KEYCODE_DPAD_RIGHT"); time.sleep(0.8)
+    after_rose_right = d.focused(d.dump())
     res.check(
-        "TC-B15 Rose channel shows a photo with resolution / mime / size",
-        rose_selected and photo_seq is not None,
-        f"sequence={photo_seq}",
-    )
-    res.check("TC-B16 Rose photo page has no duration", not d.times(t), str(d.times(t)))
-
-    # Rose photos have no captions. Return to TG for its long-caption photo to
-    # verify the three-line clamp (visually confirmed: it ends in an ellipsis).
-    if restart_home() is None:
-        res.check("TC-B17 photo caption stays within three lines (1024x<=120 px)", False, "home not reached")
-        return
-    t = enter_chat()
-    caption_size = None
-    for _ in range(60):
-        cand = d.dump()
-        ctx = d.texts(cand)
-        if photo_meta_sequence(ctx) is not None and not d.times(cand):
-            caption_nodes = [
-                n for n in cand.iter("node")
-                if (n.get("text") or "").strip()
-                and node_bounds(n) is not None
-                and node_bounds(n)[0] >= 1024
-            ]
-            if caption_nodes:
-                caption_node = max(caption_nodes, key=lambda n: len(n.get("text") or ""))
-                caption_size = node_bounds(caption_node)
-                break
-        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.8)
-    res.check(
-        "TC-B17 photo caption stays within three lines (1024x<=120 px)",
-        caption_size is not None
-        and caption_size[0] == 1024
-        and 0 < caption_size[1] <= 120,
-        str(caption_size),
+        "TC-B15 photo-only Rose channel has no Immersive page",
+        rose_selected and "Rose" in after_rose_right,
+        after_rose_right,
     )
 
-    # ── archived ZYjia channel: locate its full-surface mosaic album ──
+    # ── archived ZYjia channel: its album is split into individual video pages ──
     if restart_home() is None:
-        res.check("TC-B18 archived ZYjia album fills the immersive surface without caption/meta", False, "home not reached")
+        res.check("TC-B16 archived ZYjia album is split into individual video pages", False, "home not reached")
         return
     t = enter_archived_album()
-    for _ in range(12):
-        if (
-            t is not None
-            and d.focused(t) == ""
-            and not d.times(t)
-            and focused_bounds(t) == (1088, 824)
-        ):
-            break
-        d.key("KEYCODE_DPAD_DOWN"); time.sleep(0.8)
-        t = d.dump()
     tx = d.texts(t) if t is not None else []
+    album_seq = video_meta_sequence(tx)
+    album_caption = max(tx, key=len) if tx else ""
     res.check(
-        "TC-B18 archived ZYjia album fills the immersive surface without caption/meta",
+        "TC-B16 archived ZYjia album is split into individual video pages",
         t is not None
-        and d.focused(t) == ""
-        and not d.times(t)
-        and "JPEG" not in tx
-        and "MP4" not in tx
-        and focused_bounds(t) == (1088, 824),
-        f"focus={d.focused(t)!r} bounds={focused_bounds(t)}",
+        and album_seq is not None
+        and d.focused(t) != ""
+        and focused_bounds(t) == (1088, 824)
+        and bool(album_caption),
+        f"sequence={album_seq}",
     )
-    d.key("KEYCODE_DPAD_CENTER"); time.sleep(0.9)
+
+    d.key("KEYCODE_DPAD_DOWN"); time.sleep(1.0)
+    t = d.dump()
+    next_tx = d.texts(t)
+    next_seq = video_meta_sequence(next_tx)
+    next_caption = max(next_tx, key=len) if next_tx else ""
     res.check(
-        "TC-B19 Center on the album opens its Albums popup",
-        "Albums" in d.texts(d.dump()),
+        "TC-B17 split album videos share the copied caption but keep their own metadata",
+        next_seq is not None
+        and next_seq != album_seq
+        and bool(album_caption)
+        and next_caption == album_caption,
+        f"same_caption={next_caption == album_caption} meta={next_seq}",
     )
-    d.key("KEYCODE_BACK"); time.sleep(0.6)
+
+    before_center = d.focused(t)
+    d.key("KEYCODE_DPAD_CENTER"); time.sleep(1.0)
+    centered_texts = []
+    centered_fullscreen = False
+    frame_loaded = False
+    for _ in range(30):
+        centered_texts = d.texts(d.dump())
+        if "Chat" not in centered_texts and "TELLYGRAM" not in centered_texts:
+            centered_fullscreen = True
+            if len(d.screenshot()) > FRAME_MIN_BYTES:
+                frame_loaded = True
+                break
+        time.sleep(0.5)
+    res.check(
+        "TC-B18 Center on a split album video opens the player, not an Albums popup",
+        centered_fullscreen
+        and frame_loaded
+        and "Albums" not in centered_texts,
+        f"texts={len(centered_texts)} frame={frame_loaded}",
+    )
+    d.key("KEYCODE_BACK"); time.sleep(0.9)
+    res.check(
+        "TC-B19 Back returns to the split album video with focus restored",
+        poll_cond(lambda: d.focused(d.dump()) == before_center, 5),
+        d.focused(d.dump())[:60],
+    )
 
     # ── switch back to Normal and leave the suite in its standard state ──
     if restart_home() is None or not open_pane():

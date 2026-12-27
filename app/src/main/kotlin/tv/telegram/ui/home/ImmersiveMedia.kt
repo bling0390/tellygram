@@ -54,8 +54,9 @@ import tv.telegram.td.FileDownloadState
 import tv.telegram.td.MediaItem
 
 /**
- * One immersive page: the media fills the 544x412 surface. Only video, photo and
- * album cards are passed here by the home feed.
+ * One immersive video page: the video fills the 544x412 surface. Album videos
+ * have already been split (with the album caption copied to each) before they
+ * reach this composable.
  */
 @Composable
 internal fun ImmersiveMediaPage(
@@ -78,14 +79,13 @@ internal fun ImmersiveMediaPage(
             .background(HomeSpec.SurfaceContainer, RoundedCornerShape(HomeSpec.Corner)),
     ) {
         when (kind) {
-            is MediaCellKind.Album -> MediaCardContent(item = item, state = state)
-            is MediaCellKind.Photo, is MediaCellKind.Video -> {
+            is MediaCellKind.Video -> {
                 ImmersiveThumbnail(
                     item = item,
                     state = state,
-                    isVideo = kind is MediaCellKind.Video,
+                    isVideo = true,
                 )
-                ImmersiveCaptionOverlay(item = item, isVideo = kind is MediaCellKind.Video)
+                ImmersiveCaptionOverlay(item = item, isVideo = true)
             }
             else -> Unit
         }

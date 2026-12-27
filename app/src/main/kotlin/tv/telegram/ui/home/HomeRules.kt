@@ -45,8 +45,32 @@ internal fun MediaItem.cellKind(): MediaCellKind = when {
     else -> MediaCellKind.Photo
 }
 
-internal fun MediaItem.isImmersiveBrowseItem(): Boolean =
-    albumSize > 1 || type == MediaType.Photo || type == MediaType.Video || type == MediaType.Animation
+/**
+ * The Immersive feed is video-only. Album messages are split back into their
+ * individual video members (no mosaic/caption plate); every split video gets
+ * the album's first non-blank caption.
+ */
+internal fun immersiveVideoItems(media: List<MediaItem>): List<MediaItem> = buildList {
+    for (item in media) {
+        if (item.cellKind() is MediaCellKind.Album) {
+            val caption = albumHeaderCaption(item.albumMembers)
+            item.albumMembers.forEach { member ->
+                if (member.type == MediaType.Video) {
+                    add(
+                        member.copy(
+                            caption = caption ?: member.caption,
+                            albumId = 0,
+                            albumSize = 1,
+                            albumMembers = emptyList(),
+                        ),
+                    )
+                }
+            }
+        } else if (item.type == MediaType.Video) {
+            add(item)
+        }
+    }
+}.distinctBy { it.messageId }
 
 internal fun MediaItem.immersiveMetaParts(): List<String> = when (cellKind()) {
     is MediaCellKind.Video -> listOfNotNull(

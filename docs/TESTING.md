@@ -1,7 +1,7 @@
 # Testing — player, streaming and TV focus
 
 Last full run: 2026-12-27 on `sony_API_34` (Android TV API 34, arm64-v8a, 1920x1080),
-debug build `1.3.8-273c3a-dirty` — **57/57** checks (including TC-L1–L8 and
+debug build `1.3.8-a9659b-dirty` — **57/57** checks (including TC-L1–L8 and
 TC-B1–B22).
 
 ## Automated UI regression
@@ -14,10 +14,10 @@ Requirements:
 
 - the debug build (`app.tellygram.debug`) is installed and logged in;
 - the default chat `TG-电影-4k` has video media (the script reads the focused
-  card's duration; `--duration` is `auto` by default, or pin a label), plus a
-  long-caption photo for the three-line clamp check;
-- the `Rose` channel contains photos and the archived `ZYjia资源家丨精品 vip群`
-  channel contains an album;
+  card's duration; `--duration` is `auto` by default, or pin a label);
+- the `Rose` channel is photo-only (it must have no Immersive page), and the
+  archived `ZYjia资源家丨精品 vip群` channel contains an album with multiple
+  video members and a caption that is copied to every split video;
 - the app starts in English (the L block restores English before the player
   checks);
 - adb is on `PATH` (or `--adb` / `$ADB`); the script uses Python stdlib only.
@@ -37,7 +37,7 @@ It passes 57/57 checks:
 | F17–F19 | Info sheet opens with metadata; Back closes it and Info button regains focus |
 | F20–F21 | Back returns to the chat with the same cell focused; reopening resumes near the last position |
 | L1–L8 | Preferred Language: starts `[en]`; lists all three locales; switch 简体中文 → `[zh-CN]` and 繁體中文 → `[zh-TW]` are immediate; **every** switch survives a force-stop cold start via `cmd locale get-app-locales`; switch back to English before the player checks |
-| B1–B22 | Preferred Browsing Mode: Normal/Immersive options and force-stop persistence; Immersive hides filter chips and renders one 544×412dp card; Down/Up/Left/Right behavior; video metadata order; Rose photo metadata/no duration; 3-line caption clamp; archived ZYjia mosaic album (Center opens its Albums popup); switch back to Normal |
+| B1–B22 | Preferred Browsing Mode: Normal/Immersive options and force-stop persistence; Immersive is video-only (photos are excluded, photo-only Rose has no page); albums are split into individual video pages with the first non-blank caption copied to each; 544×412dp surface and metadata order; Down/Up/Left/Right; Center opens the Player, Back restores the page; switch back to Normal |
 
 Notes:
 
@@ -48,11 +48,6 @@ Notes:
   `h:mm:ss` (this was a real bug in the first version of the script).
 - The script leaves the app playing the test video. Run it with the app logged
   in; it never taps coordinates and does not need a touchscreen.
-- The 57/57 run above used the dynamic TG photo-scan path. The photo checks
-  were afterwards simplified to use the stable Rose channel (manually confirmed
-  `275×183 / JPEG / 6.5KiB`); the complete suite was not rerun after that edit
-  at the user's request.
-
 ## Manual network-condition tests
 
 `adb emu network speed` did **not** throttle TDLib's traffic to the host proxy

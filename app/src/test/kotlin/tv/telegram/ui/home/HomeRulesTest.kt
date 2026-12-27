@@ -277,14 +277,53 @@ class HomeRulesTest {
     }
 
     @Test
-    fun `immersive browsing keeps only photo video animation and album messages`() {
-        assertTrue(item(MediaType.Photo).isImmersiveBrowseItem())
-        assertTrue(item(MediaType.Video).isImmersiveBrowseItem())
-        assertTrue(item(MediaType.Animation).isImmersiveBrowseItem())
-        assertTrue(item(MediaType.Audio, albumSize = 2).isImmersiveBrowseItem())
-        assertFalse(item(MediaType.Audio).isImmersiveBrowseItem())
-        assertFalse(item(MediaType.Text).isImmersiveBrowseItem())
-        assertFalse(item(MediaType.Unknown).isImmersiveBrowseItem())
+    fun `immersive video feed keeps only standalone Video messages`() {
+        val out = immersiveVideoItems(
+            listOf(
+                item(MediaType.Photo, messageId = 1),
+                item(MediaType.Video, messageId = 2),
+                item(MediaType.Animation, messageId = 3),
+                item(MediaType.Audio, messageId = 4),
+                item(MediaType.Text, messageId = 5),
+            ),
+        )
+
+        assertEquals(listOf(2L), out.map { it.messageId })
+    }
+
+    @Test
+    fun `immersive video feed splits albums and copies their first caption to every video`() {
+        val photo = item(MediaType.Photo, messageId = 20).copy(caption = "album caption")
+        val videoA = item(MediaType.Video, messageId = 21).copy(width = 1920, height = 1080)
+        val animation = item(MediaType.Animation, messageId = 22)
+        val videoB = item(MediaType.Video, messageId = 23).copy(caption = "own caption")
+        val album = item(MediaType.Photo, messageId = 19, albumSize = 4).copy(
+            albumId = 19,
+            albumMembers = listOf(photo, videoA, animation, videoB),
+            caption = "ignored album-level value",
+        )
+
+        val out = immersiveVideoItems(
+            listOf(album, item(MediaType.Video, messageId = 30).copy(caption = "standalone")),
+        )
+
+        assertEquals(listOf(21L, 23L, 30L), out.map { it.messageId })
+        assertEquals(listOf("album caption", "album caption", "standalone"), out.map { it.caption })
+        assertEquals(1, out[0].albumSize)
+        assertTrue(out[0].albumMembers.isEmpty())
+        assertTrue(out.all { it.type == MediaType.Video && it.cellKind() == MediaCellKind.Video })
+    }
+
+    @Test
+    fun `an immersive album with only photos produces no pages`() {
+        val album = item(MediaType.Photo, messageId = 1, albumSize = 2).copy(
+            albumMembers = listOf(
+                item(MediaType.Photo, messageId = 2),
+                item(MediaType.Animation, messageId = 3),
+            ),
+        )
+
+        assertEquals(emptyList<MediaItem>(), immersiveVideoItems(listOf(album)))
     }
 
     @Test
